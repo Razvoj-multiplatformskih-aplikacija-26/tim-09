@@ -14,9 +14,10 @@ sealed class ApiResult {
 }
 
 final class ApiOk extends ApiResult {
-  const ApiOk(super.status, this.json);
+  const ApiOk(super.status, this.json, {this.replayed = false});
 
   final Object? json;
+  final bool replayed;
 }
 
 final class ApiRejected extends ApiResult {
@@ -47,8 +48,20 @@ final class CarWashApi {
     bool reportsExpiry = true,
   }) => _send('GET', path, query: query, authenticated: authenticated, reportsExpiry: reportsExpiry);
 
-  Future<ApiResult> post(String path, {Object? body, bool authenticated = true, bool reportsExpiry = true}) =>
-      _send('POST', path, body: body, authenticated: authenticated, reportsExpiry: reportsExpiry);
+  Future<ApiResult> post(
+    String path, {
+    Object? body,
+    bool authenticated = true,
+    bool reportsExpiry = true,
+    String? idempotencyKey,
+  }) => _send(
+    'POST',
+    path,
+    body: body,
+    authenticated: authenticated,
+    reportsExpiry: reportsExpiry,
+    idempotencyKey: idempotencyKey,
+  );
 
   Uri _uri(String path, Map<String, String>? query) {
     final base = baseUrl.path.endsWith('/') ? baseUrl.path.substring(0, baseUrl.path.length - 1) : baseUrl.path;
@@ -62,6 +75,7 @@ final class CarWashApi {
     Object? body,
     required bool authenticated,
     required bool reportsExpiry,
+    String? idempotencyKey,
   }) async {
     final generation = session.generation;
     final request = http.Request(method, _uri(path, query))..headers['Accept'] = 'application/json';
@@ -69,6 +83,7 @@ final class CarWashApi {
       request.headers['Content-Type'] = 'application/json';
       request.body = jsonEncode(body);
     }
+    if (idempotencyKey != null) request.headers[idempotencyKeyHeader] = idempotencyKey;
     final authorization = session.authorization;
     if (authenticated && authorization != null) request.headers['Authorization'] = authorization;
     final writes = method != 'GET';
@@ -83,7 +98,13 @@ final class CarWashApi {
     final status = response.statusCode;
     if (status >= 200 && status < 300) {
       if (status == 204 || response.bodyBytes.isEmpty) return ApiOk(status, null);
-      return ApiOk(status, _decode(response));
+      return ApiOk(
+        status,
+        _decode(response),
+        replayed: response.headers.entries.any(
+          (header) => header.key.toLowerCase() == idempotentReplayedHeader.toLowerCase() && header.value == 'true',
+        ),
+      );
     }
     final error = _error(response);
     if (status == 401) {
@@ -93,7 +114,9 @@ final class CarWashApi {
       }
       if (error != null) return ApiRejected(status, error);
     }
-    if (error != null && _businessStatuses.contains(status)) return ApiRejected(status, error);
+    if (error != null && (_businessStatuses.contains(status) || (idempotencyKey != null && status == 400))) {
+      return ApiRejected(status, error);
+    }
     throw ProtocolException('Unexpected response ${error?.code ?? ''}'.trim(), statusCode: status);
   }
 

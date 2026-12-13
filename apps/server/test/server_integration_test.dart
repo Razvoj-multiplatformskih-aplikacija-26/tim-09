@@ -90,7 +90,7 @@ void main() {
 
     setUp(() async {
       clock.value = initialNow;
-      await database.execute('TRUNCATE sessions, wash_requests, washers, users');
+      await database.execute('TRUNCATE wash_changes, sessions, wash_requests, washers, users');
       await seed(database, 'DemoPass123!', now: initialNow);
     });
 
@@ -618,6 +618,133 @@ void main() {
         )).single.single,
         1,
       );
+    });
+
+    Future<http.Response> sync(
+      String token, {
+      required String key,
+      required String actor,
+      required String kind,
+      int version = 0,
+      String? previousKey,
+      String id = 'seed-3',
+      Map<String, Object?>? location,
+    }) => post(
+      '/requests/$id/sync',
+      {'actorId': actor, 'kind': kind, 'expectedVersion': version, 'location': ?location, 'previousKey': ?previousKey},
+      token: token,
+      headers: {idempotencyKeyHeader: key},
+    );
+
+    WashRequestDto changed(http.Response response) => RequestResponse.fromJson(decoded(response)).request;
+
+    test('paralelno ponavljanje ključa upiše jednom i vrati identičan odgovor', () async {
+      final washer = await login('jovan');
+      Future<http.Response> start({double latitude = 44.8}) => sync(
+        washer,
+        key: 'start-same',
+        actor: 'u-washer-2',
+        kind: 'start',
+        location: {'latitude': latitude, 'longitude': 20.46},
+      );
+
+      final responses = await Future.wait([start(), start()]);
+      expect(responses.map((r) => r.statusCode), [200, 200]);
+      expect(responses[0].body, responses[1].body);
+      expect(responses.where((r) => r.headers['idempotent-replayed'] == 'true'), hasLength(1));
+      expect(changed(responses.first).version, 1);
+      final row = (await database.execute(
+        "SELECT version, started_latitude, started_longitude FROM wash_requests WHERE id = 'seed-3'",
+      )).single;
+      expect(row, [1, 44.8, 20.46]);
+
+      final reused = await start(latitude: 44.9);
+      expect(reused.statusCode, 422);
+      expect(decoded(reused)['code'], 'idempotency_key_reused');
+
+      clock.value = initialNow.add(const Duration(minutes: 10));
+      final finished = await sync(
+        washer,
+        key: 'finish',
+        actor: 'u-washer-2',
+        kind: 'complete',
+        version: 1,
+        previousKey: 'start-same',
+      );
+      expect(changed(finished).status.type, 'completed');
+      expect(changed(finished).status.data['washerId'], 'w-2');
+      expect(changed(finished).version, 2);
+      expect((await start()).body, responses.first.body);
+
+      final dispatcher = await login('dispecer', application: 'backoffice');
+      final views = await Future.wait([get('/requests/seed-3', dispatcher), get('/requests/seed-3', washer)]);
+      expect(views.map((r) => changed(r).status.type), ['completed', 'completed']);
+    });
+
+    test('dva korisnika u sukobu dobiju isto stanje i trajno odbijanje kasnije radnje', () async {
+      final owner = await login('marko');
+      final washer = await login('jovan');
+      final cancelled = await sync(owner, key: 'cancel', actor: 'u-client', kind: 'cancel');
+      expect(changed(cancelled).status.type, 'cancelled');
+      Future<http.Response> start() => sync(washer, key: 'late-start', actor: 'u-washer-2', kind: 'start');
+      final rejected = await start();
+      expect(rejected.statusCode, 409);
+      expect(decoded(rejected)['code'], 'request_changed');
+      expect((await start()).body, rejected.body);
+      final views = await Future.wait([get('/requests/seed-3', owner), get('/requests/seed-3', washer)]);
+      expect(views.map((r) => r.body), [cancelled.body, cancelled.body]);
+    });
+
+    test('ista namera sa različitih uređaja čuva prvi zapis, a zavisna odbijena radnja ne prolazi', () async {
+      final firstToken = await login('jovan');
+      final secondToken = await login('jovan');
+      final first = await sync(firstToken, key: 'start-phone-a', actor: 'u-washer-2', kind: 'start');
+      clock.value = initialNow.add(const Duration(minutes: 3));
+      final second = await sync(secondToken, key: 'start-phone-b', actor: 'u-washer-2', kind: 'start');
+      expect(second.statusCode, 200);
+      expect(second.body, first.body);
+      final rejected = await sync(
+        secondToken,
+        key: 'finish-missing-start',
+        actor: 'u-washer-2',
+        kind: 'complete',
+        version: 1,
+        previousKey: 'unapplied-start',
+      );
+      expect(decoded(rejected)['code'], 'request_changed');
+      expect(changed(await get('/requests/seed-3', secondToken)).version, 1);
+    });
+
+    test('istekla ili druga prijava ne može da pošalje tuđu operaciju', () async {
+      final wrongWasher = await login('nikola');
+      final washer = await login('jovan');
+      final impersonated = await sync(wrongWasher, key: 'owner-guard', actor: 'u-washer-2', kind: 'start');
+      expect(impersonated.statusCode, 403);
+      final unauthorized = await sync(wrongWasher, key: 'owner-guard', actor: 'u-washer-1', kind: 'start');
+      expect(unauthorized.statusCode, 403);
+      clock.value = initialNow.add(const Duration(hours: 2));
+      final expired = await sync(washer, key: 'owner-guard', actor: 'u-washer-2', kind: 'start');
+      expect(expired.statusCode, 401);
+      final renewed = await login('jovan');
+      final applied = await sync(renewed, key: 'owner-guard', actor: 'u-washer-2', kind: 'start');
+      expect(changed(applied).version, 1);
+    });
+
+    test('greška pri upisu odgovora vraća i samu promenu, pa isti ključ može ponovo', () async {
+      final washer = await login('jovan');
+      await database.execute("""
+        ALTER TABLE wash_changes ADD CONSTRAINT test_failed_response
+        CHECK (operation_key <> 'retry-transaction' OR http_status IS NULL)
+      """);
+      Future<http.Response> start() => sync(washer, key: 'retry-transaction', actor: 'u-washer-2', kind: 'start');
+      try {
+        final failed = await start();
+        expect(failed.statusCode, 500);
+        expect(changed(await get('/requests/seed-3', washer)).version, 0);
+      } finally {
+        await database.execute('ALTER TABLE wash_changes DROP CONSTRAINT test_failed_response');
+      }
+      expect(changed(await start()).version, 1);
     });
 
     test('CORS i JSON greške obuhvataju nepostojeću rutu i pogrešan HTTP metod', () async {

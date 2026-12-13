@@ -166,3 +166,9 @@ Native klijent dobija nasumični token, a veb HttpOnly cookie. Server čuva heš
 Vreme se prenosi u UTC, a radno vreme proverava u `Europe/Belgrade`. Greške nose kod i parametre pravila, a zajednički UI pravi poruku. `RemoteRuleViolation` omogućava kontrolisan prikaz nepoznatog pravila.
 
 Spoljni servis teme je iza serverskog `GeocodingGateway` porta. KT2 fake adapter daje demo koordinate; nedostupnost geokodiranja ostavlja zahtev sa tekstualnom adresom. Servisni ključevi pripadaju budućem serverskom adapteru i lokalnom okruženju.
+
+## KT3: pravila sinhronizacije
+
+Za rad na terenu izabrana je mobilna aplikacija. Perač na parkingu ili u garaži može da izgubi vezu tokom celog pranja. Tada treba da vidi poslednju listu i detalj posla i zabeleži početak ili završetak. Klijent i perač mogu da menjaju isti zahtev sa dva telefona. Backoffice ostaje uz server jer dispečer dodeljuje poslove prema trenutnoj zauzetosti svih perača.
+
+[KT3 ugovor, pravila ponavljanja i sukoba i povezivanje mobilnog klijenta](docs/kt3-sinhronizacija.md) opisuju završeni serverski i zajednički deo i integraciju sa lokalnom bazom i Android pluginom. Za ponovljeni upis server koristi isti ključ i čuva rezultat zajedno sa promenom zahteva. Računa se vreme servera, a pri sukobu važi prva dozvoljena promena.

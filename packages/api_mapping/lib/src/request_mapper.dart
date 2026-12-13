@@ -11,10 +11,18 @@ StatusDto statusToDto(WashStatus status) => switch (status) {
     type: 'in_progress',
     data: {'washerId': washerId.value, 'arrivedAt': instantJson(arrivedAt)},
   ),
-  Completed(:final finishedAt) => StatusDto(type: 'completed', data: {'finishedAt': instantJson(finishedAt)}),
-  Cancelled(:final reason, :final cancelledBy, :final at) => StatusDto(
+  Completed(:final finishedAt, :final washerId) => StatusDto(
+    type: 'completed',
+    data: {'finishedAt': instantJson(finishedAt), if (washerId != null) 'washerId': washerId.value},
+  ),
+  Cancelled(:final reason, :final cancelledBy, :final at, :final washerId) => StatusDto(
     type: 'cancelled',
-    data: {'reason': reason, 'cancelledBy': cancelledBy.value, 'at': instantJson(at)},
+    data: {
+      'reason': reason,
+      'cancelledBy': cancelledBy.value,
+      'at': instantJson(at),
+      if (washerId != null) 'washerId': washerId.value,
+    },
   ),
 };
 
@@ -29,14 +37,20 @@ WashStatus statusFromDto(StatusDto status) => switch (status.type) {
     washerId: WasherId(jsonString(status.data, 'washerId')),
     arrivedAt: jsonInstant(status.data, 'arrivedAt'),
   ),
-  'completed' => Completed(finishedAt: jsonInstant(status.data, 'finishedAt')),
+  'completed' => Completed(finishedAt: jsonInstant(status.data, 'finishedAt'), washerId: _optionalWasher(status)),
   'cancelled' => Cancelled(
     reason: jsonString(status.data, 'reason'),
     cancelledBy: UserId(jsonString(status.data, 'cancelledBy')),
     at: jsonInstant(status.data, 'at'),
+    washerId: _optionalWasher(status),
   ),
   _ => throw const FormatException('Unknown request status.'),
 };
+
+WasherId? _optionalWasher(StatusDto status) {
+  final id = jsonOptionalString(status.data, 'washerId');
+  return id == null ? null : WasherId(id);
+}
 
 WashRequestDto requestToDto(WashRequest request) => WashRequestDto(
   id: request.id.value,
@@ -50,6 +64,7 @@ WashRequestDto requestToDto(WashRequest request) => WashRequestDto(
   priceRsd: request.price.priceRsd,
   note: request.note?.text,
   status: statusToDto(request.status),
+  version: request.version,
 );
 
 WashRequest requestFromDto(WashRequestDto dto) => WashRequest(
@@ -62,6 +77,7 @@ WashRequest requestFromDto(WashRequestDto dto) => WashRequest(
   createdAt: dto.createdAt,
   note: dto.note == null ? null : WashNote.existing(dto.note!),
   status: statusFromDto(dto.status),
+  version: dto.version,
   quotedPrice: PriceEstimate(
     priceRsd: dto.priceRsd,
     duration: Duration(minutes: dto.durationMinutes),

@@ -22,6 +22,7 @@ final class WashRequest {
     this.note,
     this.status = const Submitted(),
     this.quotedPrice,
+    this.version = 0,
   });
 
   final WashRequestId id;
@@ -34,12 +35,13 @@ final class WashRequest {
   final WashStatus status;
   final DateTime createdAt;
   final PriceEstimate? quotedPrice;
+  final int version;
 
   PriceEstimate get price => quotedPrice ?? estimate(vehicle.type, tier);
 
   bool get isActive => status.isActive;
 
-  WashRequest copyWith({WashStatus? status}) {
+  WashRequest copyWith({WashStatus? status, int? version}) {
     return WashRequest(
       id: id,
       clientId: clientId,
@@ -51,6 +53,7 @@ final class WashRequest {
       note: note,
       status: status ?? this.status,
       quotedPrice: quotedPrice,
+      version: version ?? this.version,
     );
   }
 
@@ -66,10 +69,12 @@ final class WashRequest {
       other.note == note &&
       other.status == status &&
       other.createdAt == createdAt &&
-      other.quotedPrice == quotedPrice;
+      other.quotedPrice == quotedPrice &&
+      other.version == version;
 
   @override
-  int get hashCode => Object.hash(id, clientId, vehicle, tier, address, slot, note, status, createdAt, quotedPrice);
+  int get hashCode =>
+      Object.hash(id, clientId, vehicle, tier, address, slot, note, status, createdAt, quotedPrice, version);
 
   @override
   String toString() => 'WashRequest($id, ${slot.start.toIso8601String()}, $status)';

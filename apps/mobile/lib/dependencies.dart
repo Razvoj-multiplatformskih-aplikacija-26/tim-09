@@ -14,6 +14,8 @@ final class AppDependencies {
     required WashRequestRepository requests,
     this.fakeCarWash,
     this.fakeAuth,
+    this.changeSender,
+    this.networkSession,
   }) : getMyRequests = GetMyRequests(requests: requests),
        getRequest = GetRequest(requests: requests),
        cancelRequest = CancelRequest(requests: requests),
@@ -25,14 +27,17 @@ final class AppDependencies {
       client: createHttpClient(),
       session: SessionController(transport: platformTransport),
     );
+    final requests = HttpWashRequestRepository(api);
     return AppDependencies(
       clock: clock,
+      changeSender: HttpWashChangeSender(api: api, requests: requests),
+      networkSession: api.session,
       auth: HttpAuthRepository(
         api: api,
         application: ClientApplication.mobile,
         storage: platformTransport == SessionTransport.bearer ? SecureSessionStorage() : null,
       ),
-      requests: HttpWashRequestRepository(api),
+      requests: requests,
     );
   }
 
@@ -69,4 +74,6 @@ final class AppDependencies {
   final SubmitRequest submitRequest;
   final InMemoryWashRequests? fakeCarWash;
   final InMemoryAuth? fakeAuth;
+  final WashChangeSender? changeSender;
+  final SessionController? networkSession;
 }

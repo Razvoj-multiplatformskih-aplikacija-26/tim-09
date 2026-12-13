@@ -12,11 +12,12 @@ WashRequest requestFromRow(Map<String, Object?> row) {
       washerId: WasherId(row['washer_id'] as String),
       arrivedAt: row['arrived_at'] as DateTime,
     ),
-    'completed' => Completed(finishedAt: row['finished_at'] as DateTime),
+    'completed' => Completed(finishedAt: row['finished_at'] as DateTime, washerId: _storedWasher(row)),
     'cancelled' => Cancelled(
       reason: row['cancel_reason'] as String,
       cancelledBy: UserId(row['cancelled_by'] as String),
       at: row['cancelled_at'] as DateTime,
+      washerId: _storedWasher(row),
     ),
     _ => throw StateError('Unknown stored status.'),
   };
@@ -33,7 +34,13 @@ WashRequest requestFromRow(Map<String, Object?> row) {
     note: row['note'] == null ? null : WashNote.existing(row['note'] as String),
     status: status,
     createdAt: row['created_at'] as DateTime,
+    version: row['version'] as int,
   );
+}
+
+WasherId? _storedWasher(Map<String, Object?> row) {
+  final id = row['washer_id'] as String?;
+  return id == null ? null : WasherId(id);
 }
 
 Map<String, Object?> requestParameters(WashRequest request) => {
@@ -60,12 +67,17 @@ Map<String, Object?> requestParameters(WashRequest request) => {
       'washerId': washerId.value,
       'arrivedAt': arrivedAt.toUtc(),
     },
-    Completed(:final finishedAt) => {'status': 'completed', 'finishedAt': finishedAt.toUtc()},
-    Cancelled(:final reason, :final cancelledBy, :final at) => {
+    Completed(:final finishedAt, :final washerId) => {
+      'status': 'completed',
+      'finishedAt': finishedAt.toUtc(),
+      'washerId': washerId?.value,
+    },
+    Cancelled(:final reason, :final cancelledBy, :final at, :final washerId) => {
       'status': 'cancelled',
       'cancelReason': reason,
       'cancelledBy': cancelledBy.value,
       'cancelledAt': at.toUtc(),
+      'washerId': washerId?.value,
     },
   },
 };

@@ -69,15 +69,16 @@ final class InProgress extends WashStatus {
 /// Završen: pranje je gotovo.
 @immutable
 final class Completed extends WashStatus {
-  const Completed({required this.finishedAt});
+  const Completed({required this.finishedAt, this.washerId});
 
   final DateTime finishedAt;
+  final WasherId? washerId;
 
   @override
-  bool operator ==(Object other) => other is Completed && other.finishedAt == finishedAt;
+  bool operator ==(Object other) => other is Completed && other.finishedAt == finishedAt && other.washerId == washerId;
 
   @override
-  int get hashCode => finishedAt.hashCode;
+  int get hashCode => Object.hash(finishedAt, washerId);
 
   @override
   String toString() => 'Completed(at $finishedAt)';
@@ -86,18 +87,23 @@ final class Completed extends WashStatus {
 /// Otkazan: otkazao klijent ili dispečer.
 @immutable
 final class Cancelled extends WashStatus {
-  const Cancelled({required this.reason, required this.cancelledBy, required this.at});
+  const Cancelled({required this.reason, required this.cancelledBy, required this.at, this.washerId});
 
   final String reason;
   final UserId cancelledBy;
+  final WasherId? washerId;
   final DateTime at;
 
   @override
   bool operator ==(Object other) =>
-      other is Cancelled && other.reason == reason && other.cancelledBy == cancelledBy && other.at == at;
+      other is Cancelled &&
+      other.reason == reason &&
+      other.cancelledBy == cancelledBy &&
+      other.at == at &&
+      other.washerId == washerId;
 
   @override
-  int get hashCode => Object.hash(reason, cancelledBy, at);
+  int get hashCode => Object.hash(reason, cancelledBy, at, washerId);
 
   @override
   String toString() => 'Cancelled("$reason" by $cancelledBy at $at)';
