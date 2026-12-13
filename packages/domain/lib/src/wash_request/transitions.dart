@@ -26,7 +26,11 @@ bool mayCancel(User by, WashRequest request) => mayCancelRequest(by, request);
 /// Redosled provera: ovlašćenje → prelaz → rok.
 Result<WashRequest> cancelRequest(WashRequest request, {required User by, required DateTime now, String reason = ''}) {
   if (!mayCancel(by, request)) return const Failure(NotAllowed());
-  final next = Cancelled(reason: reason, cancelledBy: by.id, at: now);
+  final washer = switch (request.status) {
+    Accepted(:final washerId) || InProgress(:final washerId) => washerId,
+    _ => null,
+  };
+  final next = Cancelled(reason: reason, cancelledBy: by.id, at: now, washerId: washer);
   if (!canTransition(request.status, next)) return Failure(InvalidTransition(from: request.status, to: next));
   if (by.role == Role.client && !clientMayStillCancel(request, now: now)) {
     return Failure(

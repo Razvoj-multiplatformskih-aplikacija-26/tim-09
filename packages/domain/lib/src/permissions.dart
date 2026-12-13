@@ -22,7 +22,8 @@ bool mayViewRequest(User user, WashRequest request) => switch (user.role) {
   Role.client => request.clientId == user.id,
   Role.washer => switch (request.status) {
     Accepted(:final washerId) || InProgress(:final washerId) => washerId == user.washerId,
-    _ => false,
+    Completed(:final washerId) || Cancelled(:final washerId) => washerId != null && washerId == user.washerId,
+    Submitted() => false,
   },
 };
 

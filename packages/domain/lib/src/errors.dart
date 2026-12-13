@@ -169,3 +169,7 @@ final class RemoteRuleViolation extends DomainError {
   final String code;
   final Map<String, Object?> details;
 }
+
+final class RequestChanged extends DomainError {
+  const RequestChanged();
+}

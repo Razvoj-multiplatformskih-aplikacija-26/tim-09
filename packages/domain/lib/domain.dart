@@ -16,3 +16,4 @@ export 'src/wash_request/wash_request.dart';
 export 'src/wash_request/wash_slot.dart';
 export 'src/wash_request/wash_status.dart';
 export 'src/wash_request/create_request.dart';
+export 'src/wash_request/wash_change.dart';

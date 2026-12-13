@@ -313,7 +313,7 @@ void main() {
       skip: 1,
       expect: () {
         final cancelled = running.copyWith(
-          status: Cancelled(reason: 'Otkazao dispečer.', cancelledBy: dispatcher.id, at: now),
+          status: Cancelled(reason: 'Otkazao dispečer.', cancelledBy: dispatcher.id, at: now, washerId: washer),
         );
         return [
           loaded([cancelled], notice: RequestCancelledByStaff(cancelled)),

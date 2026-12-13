@@ -77,6 +77,7 @@ final class WashRequestDto {
     required this.priceRsd,
     required this.status,
     this.note,
+    this.version = 0,
   });
 
   factory WashRequestDto.fromJson(Map<String, Object?> json) {
@@ -93,6 +94,7 @@ final class WashRequestDto {
       createdAt: jsonInstant(json, 'createdAt'),
       priceRsd: jsonInt(json, 'priceRsd'),
       status: StatusDto.fromJson(jsonObject(json['status'])),
+      version: json['version'] == null ? 0 : jsonInt(json, 'version'),
       note: jsonOptionalString(json, 'note'),
     );
   }
@@ -107,6 +109,7 @@ final class WashRequestDto {
   final DateTime createdAt;
   final int priceRsd;
   final StatusDto status;
+  final int version;
   final String? note;
 
   Map<String, Object?> toJson() => {
@@ -121,6 +124,7 @@ final class WashRequestDto {
     'priceRsd': priceRsd,
     'currency': 'RSD',
     'status': status.toJson(),
+    'version': version,
   };
 }
 

@@ -10,6 +10,7 @@ import 'api_exception.dart';
 import 'config.dart';
 import 'services/auth_service.dart';
 import 'services/request_service.dart';
+import 'security.dart';
 
 final class ServerApp {
   const ServerApp({required this.auth, required this.requests, required this.config});
@@ -28,6 +29,7 @@ final class ServerApp {
       ..get('/requests/:id', _protected(_find))
       ..post('/requests', _protected(_create))
       ..post('/requests/:id/cancel', _protected(_cancel))
+      ..post('/requests/:id/sync', _protected(_sync))
       ..post('/requests/:id/assign', _protected(_assign))
       ..post('/requests/:id/release', _protected(_release))
       ..get('/washers', _protected(_washers))
@@ -70,7 +72,8 @@ final class ServerApp {
           headers['Access-Control-Allow-Origin'] = [origin];
           headers['Access-Control-Allow-Credentials'] = ['true'];
           headers['Access-Control-Allow-Methods'] = ['GET, POST, OPTIONS'];
-          headers['Access-Control-Allow-Headers'] = ['Content-Type, Authorization'];
+          headers['Access-Control-Allow-Headers'] = ['Content-Type, Authorization, Idempotency-Key'];
+          headers['Access-Control-Expose-Headers'] = [idempotentReplayedHeader];
           headers['Vary'] = ['Origin'];
         }
       }),
@@ -182,6 +185,24 @@ final class ServerApp {
   Future<Response> _cancel(Request request, ServerSession session) async {
     final input = CancelRequestDto.fromJson(await _body(request));
     return _result(await requests.cancel(_id(request), input.reason, session.user));
+  }
+
+  Future<Response> _sync(Request request, ServerSession session) async {
+    final keys = request.headers[idempotencyKeyHeader.toLowerCase()];
+    final key = keys?.singleOrNull;
+    if (key == null || !validChangeKey(key)) throw ApiException(400, 'invalid_request');
+    final body = await request.readAsString(maxLength: 65536);
+    final input = WashChangeDto.fromJson(jsonObject(jsonDecode(body)));
+    if (input.previousKey == key) throw ApiException(400, 'invalid_request');
+    final change = washChangeFromDto(input, id: _id(request), key: key);
+    final result = await requests.sync(change, session.user, fingerprint: tokenHash('${request.url.path}\n$body'));
+    return Response(
+      result.status,
+      body: Body.fromString(result.body, mimeType: MimeType.json),
+      headers: Headers.build((headers) {
+        if (result.replayed) headers[idempotentReplayedHeader] = ['true'];
+      }),
+    );
   }
 
   Future<Response> _release(Request request, ServerSession session) async {

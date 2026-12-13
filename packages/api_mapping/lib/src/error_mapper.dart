@@ -44,6 +44,7 @@ ApiError errorToDto(DomainError error) => switch (error) {
     code: 'invalid_transition',
     details: {'from': statusToDto(from).toJson(), 'to': statusToDto(to).toJson()},
   ),
+  RequestChanged() => ApiError(code: 'request_changed'),
   NotAllowed() => ApiError(code: 'not_allowed'),
   NotFound() => ApiError(code: 'not_found'),
   WasherBusy(:final washerId) => ApiError(
@@ -85,6 +86,7 @@ DomainError errorFromDto(ApiError error) {
         from: statusFromDto(StatusDto.fromJson(jsonObject(data['from']))),
         to: statusFromDto(StatusDto.fromJson(jsonObject(data['to']))),
       ),
+      'request_changed' => const RequestChanged(),
       'not_allowed' => const NotAllowed(),
       'not_found' => const NotFound(),
       'washer_busy' => WasherBusy(washerId: data['washerId'] == null ? null : WasherId(jsonString(data, 'washerId'))),
@@ -98,6 +100,6 @@ DomainError errorFromDto(ApiError error) {
 int errorStatus(DomainError error) => switch (error) {
   NotAllowed() => 403,
   NotFound() => 404,
-  WasherBusy() || TooManyPendingRequests() || InvalidTransition() => 409,
+  WasherBusy() || TooManyPendingRequests() || InvalidTransition() || RequestChanged() => 409,
   _ => 422,
 };

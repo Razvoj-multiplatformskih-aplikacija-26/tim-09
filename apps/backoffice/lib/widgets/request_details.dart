@@ -32,7 +32,10 @@ class RequestDetails extends StatelessWidget {
           _Row(Icons.badge_outlined, 'Perač', washerName(washerId)),
           _Row(Icons.local_car_wash_outlined, 'Stigao', formatDateAndTime(arrivedAt)),
         ],
-        Completed(:final finishedAt) => [_Row(Icons.done_all, 'Završeno', formatDateAndTime(finishedAt))],
+        Completed(:final finishedAt, :final washerId) => [
+          if (washerId != null) _Row(Icons.badge_outlined, 'Perač', washerName(washerId)),
+          _Row(Icons.done_all, 'Završeno', formatDateAndTime(finishedAt)),
+        ],
         Cancelled(:final reason, :final at) => [
           _Row(Icons.cancel_outlined, 'Otkazano', formatDateAndTime(at)),
           if (reason.isNotEmpty) _Row(Icons.info_outline, 'Razlog', reason),

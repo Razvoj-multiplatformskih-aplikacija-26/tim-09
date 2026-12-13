@@ -65,6 +65,45 @@ WashRequestDraft draft() => WashRequestDraft(
 );
 
 void main() {
+  test('ponovljeni upis šalje isti ključ, a korisniku vraća trenutni zapis', () async {
+    final harness = Harness((request) async {
+      switch (request.method) {
+        case 'POST':
+          expect(request.url.path, '/requests/wr-1/sync');
+          expect(request.headers['idempotency-key'], 'operation-1');
+          expect(jsonDecode(request.body), {
+            'actorId': 'u-client',
+            'kind': 'cancel',
+            'expectedVersion': 0,
+            'reason': '',
+          });
+          return http.Response(
+            jsonEncode({'request': requestJson('wr-1')}),
+            200,
+            headers: {'Idempotent-Replayed': 'true'},
+          );
+        case 'GET':
+          return json(200, {
+            'request': {...requestJson('wr-1'), 'version': 2},
+          });
+        default:
+          throw StateError('Unexpected method.');
+      }
+    });
+    final sender = HttpWashChangeSender(api: harness.api, requests: harness.requests);
+    final reply = await sender.send(
+      const WashChange(
+        key: 'operation-1',
+        ownerId: UserId('u-client'),
+        requestId: WashRequestId('wr-1'),
+        kind: WashChangeKind.cancel,
+        expectedVersion: 0,
+      ),
+    );
+    expect(reply.valueOrNull?.version, 2);
+    expect(harness.calls.map((request) => request.method), ['POST', 'GET']);
+  });
+
   group('zahtevi', () {
     test('lista šalje opseg, stranicu, filter i Bearer token; vraća stranicu sa serverskom cenom', () async {
       final harness = Harness(

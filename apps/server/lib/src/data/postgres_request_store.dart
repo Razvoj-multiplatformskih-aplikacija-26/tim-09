@@ -37,7 +37,7 @@ final class PostgresRequestStore implements RequestStore {
       parameters['clientId'] = clientId.value;
     }
     if (washerId != null) {
-      conditions.add("washer_id = @washerId AND status IN ('accepted', 'in_progress')");
+      conditions.add("washer_id = @washerId AND status IN ('accepted', 'in_progress', 'completed', 'cancelled')");
       parameters['washerId'] = washerId.value;
     }
     if (status != null) {
@@ -122,16 +122,61 @@ final class _RequestTransaction implements RequestTransaction {
       insertRequest(session, request, latitude: latitude, longitude: longitude);
 
   @override
-  Future<void> update(WashRequest request) async {
+  Future<WashRequest> update(WashRequest request, {WashLocation? startLocation}) async {
     await session.execute(
       Sql.named('''
       UPDATE wash_requests SET
         status = @status, washer_id = @washerId, accepted_by = @acceptedBy, accepted_at = @acceptedAt,
         arrived_at = @arrivedAt, finished_at = @finishedAt, cancel_reason = @cancelReason,
-        cancelled_by = @cancelledBy, cancelled_at = @cancelledAt
+        cancelled_by = @cancelledBy, cancelled_at = @cancelledAt,
+        version = version + 1,
+        started_latitude = COALESCE(@startLatitude::double precision, started_latitude),
+        started_longitude = COALESCE(@startLongitude::double precision, started_longitude)
       WHERE id = @id
     '''),
-      parameters: completeRequestParameters(request),
+      parameters: {
+        ...completeRequestParameters(request),
+        'startLatitude': startLocation?.latitude,
+        'startLongitude': startLocation?.longitude,
+      },
+    );
+    return request.copyWith(version: request.version + 1);
+  }
+
+  @override
+  Future<bool> claimChange(UserId owner, String key, String fingerprint) async {
+    final rows = await session.execute(
+      Sql.named('''
+        INSERT INTO wash_changes (owner_id, operation_key, fingerprint)
+        VALUES (@owner, @key, @fingerprint)
+        ON CONFLICT (owner_id, operation_key) DO NOTHING
+        RETURNING operation_key
+      '''),
+      parameters: {'owner': owner.value, 'key': key, 'fingerprint': fingerprint},
+    );
+    return rows.isNotEmpty;
+  }
+
+  @override
+  Future<StoredChange?> storedChange(UserId owner, String key) async {
+    final rows = await session.execute(
+      Sql.named(
+        'SELECT fingerprint, http_status, response_body FROM wash_changes WHERE owner_id = @owner AND operation_key = @key',
+      ),
+      parameters: {'owner': owner.value, 'key': key},
+    );
+    if (rows.isEmpty) return null;
+    final row = rows.single;
+    return (fingerprint: row[0] as String, status: row[1] as int, body: row[2] as String);
+  }
+
+  @override
+  Future<void> saveChange(UserId owner, String key, {required int status, required String body}) async {
+    await session.execute(
+      Sql.named(
+        'UPDATE wash_changes SET http_status = @status, response_body = @body WHERE owner_id = @owner AND operation_key = @key',
+      ),
+      parameters: {'owner': owner.value, 'key': key, 'status': status, 'body': body},
     );
   }
 }

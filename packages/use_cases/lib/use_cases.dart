@@ -15,3 +15,7 @@ export 'src/request_query.dart';
 export 'src/session.dart';
 export 'src/submit_request.dart';
 export 'src/wash_request_draft.dart';
+export 'src/ports/offline_requests.dart';
+export 'src/ports/wash_change_queue.dart';
+export 'src/ports/wash_location_reader.dart';
+export 'src/wash_sync.dart';

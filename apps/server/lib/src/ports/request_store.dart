@@ -30,5 +30,10 @@ abstract interface class RequestTransaction {
   Future<List<WashRequest>> requestsOf(UserId clientId);
   Future<List<WashRequest>> activeJobs();
   Future<void> insert(WashRequest request, {double? latitude, double? longitude});
-  Future<void> update(WashRequest request);
+  Future<WashRequest> update(WashRequest request, {WashLocation? startLocation});
+  Future<bool> claimChange(UserId owner, String key, String fingerprint);
+  Future<StoredChange?> storedChange(UserId owner, String key);
+  Future<void> saveChange(UserId owner, String key, {required int status, required String body});
 }
+
+typedef StoredChange = ({String fingerprint, int status, String body});

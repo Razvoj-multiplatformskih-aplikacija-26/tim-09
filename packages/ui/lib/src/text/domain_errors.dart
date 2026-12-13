@@ -16,6 +16,7 @@ extension DomainErrorMessage on DomainError {
       'Otkazivanje je moguće najkasnije ${_notice(noticeMinutes)} pre termina.',
     TooManyPendingRequests(:final maxPending) => 'Možete imati najviše $maxPending zahteva na čekanju.',
     InvalidTransition() => 'Ova promena zahteva nije moguća.',
+    RequestChanged() => 'Zahtev je u međuvremenu promenjen. Osvežite prikaz.',
     NotAllowed() => 'Nemate pravo na ovu radnju.',
     NotFound() => 'Zahtev nije pronađen.',
     WasherBusy() => 'Perač je trenutno zauzet drugim poslom.',
