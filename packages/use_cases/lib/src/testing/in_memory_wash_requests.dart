@@ -1,13 +1,16 @@
 import 'package:domain/domain.dart';
 
 import '../clock.dart';
+import '../ports/wash_change_queue.dart';
 import '../ports/wash_request_repository.dart';
 import '../ports/washer_repository.dart';
 import '../repository_exception.dart';
 import '../request_query.dart';
 import '../wash_request_draft.dart';
 
-final class InMemoryWashRequests implements WashRequestRepository, WasherRepository {
+/// Server u memoriji: isti domen, iste provere vidljivosti i isti `/sync` ugovor kao pravi server,
+/// uključujući pamćenje ishoda po ključu operacije i rast verzije pri svakoj promeni stanja.
+final class InMemoryWashRequests implements WashRequestRepository, WasherRepository, WashChangeSender {
   InMemoryWashRequests({
     required this.clock,
     required this.currentUser,
@@ -23,10 +26,15 @@ final class InMemoryWashRequests implements WashRequestRepository, WasherReposit
   final List<WashRequest> _requests;
   final List<Washer> _washers;
 
+  final Map<(UserId, String), ({WashChange change, Result<WashRequest> result})> _changes = {};
+
   int failingRequests = 0;
   int emptyResponses = 0;
   int writes = 0;
   int _nextId = 1;
+
+  /// Ključevi operacija koje je server primio, redom; ponovljen ključ se ne dodaje.
+  final List<String> appliedChanges = [];
 
   List<WashRequest> get all => List.unmodifiable(_requests);
 
@@ -53,7 +61,7 @@ final class InMemoryWashRequests implements WashRequestRepository, WasherReposit
       case RequestScope.mine:
         return switch (user.role) {
           Role.client => _requests.where((r) => r.clientId == user.id).toList(),
-          Role.washer => _requests.where((r) => r.status.isActive && mayViewRequest(user, r)).toList(),
+          Role.washer => _requests.where((r) => mayViewRequest(user, r)).toList(),
           Role.dispatcher => throw const ProtocolException('Not allowed.', statusCode: 403),
         };
     }
@@ -147,9 +155,57 @@ final class InMemoryWashRequests implements WashRequestRepository, WasherReposit
     if (request == null) return const Failure(NotFound());
     final result = change(request);
     if (result case Success(:final value)) {
+      final saved = value.copyWith(version: request.version + 1);
+      replace(saved);
+      writes++;
+      return Success(saved);
+    }
+    return result;
+  }
+
+  @override
+  Future<Result<WashRequest?>> send(WashChange change) async {
+    final user = await _roundTrip();
+    if (change.ownerId != user.id) return const Failure(NotAllowed());
+    final stored = _changes[(user.id, change.key)];
+    if (stored != null) {
+      if (!_sameBody(stored.change, change)) return Failure(RemoteRuleViolation('idempotency_key_reused', const {}));
+      if (stored.result case Failure(:final error)) return Failure(error);
+      return Success(await find(change.requestId));
+    }
+    final result = _applyChange(change, user);
+    _changes[(user.id, change.key)] = (change: change, result: result);
+    appliedChanges.add(change.key);
+    return result;
+  }
+
+  Result<WashRequest> _applyChange(WashChange change, User user) {
+    final request = _requests.where((r) => r.id == change.requestId).firstOrNull;
+    if (request == null) return const Failure(NotFound());
+    if (!mayViewRequest(user, request)) return const Failure(NotAllowed());
+    final previousKey = change.previousKey;
+    if (previousKey != null) {
+      final previous = _changes[(user.id, previousKey)]?.result;
+      if (previous case Success(:final value) when value.id == request.id && value.version == change.expectedVersion) {
+        // Prethodna radnja je primenjena na verziji koju ova očekuje.
+      } else {
+        return const Failure(RequestChanged());
+      }
+    }
+    final result = applyWashChange(request, change, by: user, now: clock.now());
+    if (result case Success(:final value) when value.version != request.version) {
       replace(value);
       writes++;
     }
     return result;
   }
+
+  static bool _sameBody(WashChange a, WashChange b) =>
+      a.requestId == b.requestId &&
+      a.kind == b.kind &&
+      a.expectedVersion == b.expectedVersion &&
+      a.reason == b.reason &&
+      a.previousKey == b.previousKey &&
+      a.location?.latitude == b.location?.latitude &&
+      a.location?.longitude == b.location?.longitude;
 }

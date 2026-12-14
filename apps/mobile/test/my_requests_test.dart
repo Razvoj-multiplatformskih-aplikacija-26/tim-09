@@ -3,28 +3,31 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support.dart';
 
 void main() {
-  testWidgets('posle učitavanja prikazuje aktivne i prethodne zahteve', (tester) async {
+  testApp('posle učitavanja prikazuje aktivne i prethodne zahteve', (tester) async {
     await pumpApp(tester);
     expect(find.text('Aktivni'), findsOneWidget);
     expect(find.text('Prijavljen'), findsOneWidget);
     expect(find.text('U toku'), findsOneWidget);
   });
 
-  testWidgets('greška pa „Pokušaj ponovo“ vraća podatke', (tester) async {
+  testApp('greška pri osvežavanju čuva lokalnu listu, „Pokušaj ponovo“ je osvežava', (tester) async {
     final dependencies = await pumpApp(tester);
     await tester.tap(find.byTooltip('Simulacija'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Simuliraj grešku'));
     await tester.pumpAndSettle();
-    expect(find.text('Podaci trenutno nisu dostupni.'), findsOneWidget);
+    // Lista ostaje iz lokalne baze, uz oznaku od kada je prikaz.
+    expect(find.textContaining('Bez veze sa serverom. Prikaz od'), findsOneWidget);
+    expect(find.text('Aktivni'), findsOneWidget);
     expect(dependencies.fakeCarWash!.failingRequests, 0);
 
     await tester.tap(find.text('Pokušaj ponovo'));
     await tester.pumpAndSettle();
+    expect(find.textContaining('Bez veze sa serverom'), findsNothing);
     expect(find.text('Aktivni'), findsOneWidget);
   });
 
-  testWidgets('prazan odgovor prikazuje prazan ekran', (tester) async {
+  testApp('prazan odgovor prikazuje prazan ekran', (tester) async {
     await pumpApp(tester);
     await tester.tap(find.byTooltip('Simulacija'));
     await tester.pumpAndSettle();
@@ -33,7 +36,7 @@ void main() {
     expect(find.text('Još nemate zahteva za pranje.'), findsOneWidget);
   });
 
-  testWidgets('otkazivanje traži potvrdu, pa menja stanje u Otkazan', (tester) async {
+  testApp('otkazivanje traži potvrdu, pa menja stanje u Otkazan', (tester) async {
     await pumpApp(tester);
     expect(find.text('Otkazan'), findsNWidgets(4));
     await tester.tap(find.text('Otkaži').first);
@@ -42,11 +45,13 @@ void main() {
 
     await tester.tap(find.text('Otkaži zahtev'));
     await tester.pumpAndSettle();
-    expect(find.text('Zahtev je otkazan.'), findsOneWidget);
+    expect(find.text('Otkazivanje je zabeleženo.'), findsOneWidget);
     expect(find.text('Otkazan'), findsNWidgets(5));
+    // Red je odmah poslat i server je potvrdio otkazivanje.
+    expect(find.text('Čeka slanje'), findsNothing);
   });
 
-  testWidgets('dodir na karticu otvara detalj na posebnom ekranu', (tester) async {
+  testApp('dodir na karticu otvara detalj na posebnom ekranu', (tester) async {
     await pumpApp(tester);
     await tester.tap(find.text('Prijavljen'));
     await tester.pumpAndSettle();

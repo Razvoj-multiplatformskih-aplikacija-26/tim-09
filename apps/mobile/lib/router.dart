@@ -49,13 +49,7 @@ GoRouter createRouter(User user) {
                       final id = WashRequestId(state.pathParameters['id']!);
                       final dependencies = context.read<AppDependencies>();
                       return BlocProvider(
-                        create: (_) => RequestDetailBloc(
-                          id: id,
-                          getRequest: dependencies.getRequest,
-                          cancelRequest: dependencies.cancelRequest,
-                          clock: dependencies.clock,
-                          user: user,
-                        )..add(const RequestDetailRequested()),
+                        create: (_) => FieldRequestDetailBloc(requests: dependencies.store, owner: user.id, id: id),
                         child: RequestDetailScreen(id: id),
                       );
                     },

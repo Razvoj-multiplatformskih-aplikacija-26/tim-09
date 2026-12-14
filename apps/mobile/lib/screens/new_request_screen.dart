@@ -91,14 +91,14 @@ class _NewRequestScreenState extends State<NewRequestScreen> {
     final messenger = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
     switch (state) {
       case WashRequestFormDone():
-        context.read<MyRequestsBloc>().add(const MyRequestsRequested());
+        context.read<FieldRequestsBloc>().add(const FieldRequestsRefreshRequested());
         messenger.showSnackBar(const SnackBar(content: Text('Zahtev je poslat.')));
         context.pop();
       case WashRequestFormRejected(:final error):
-        context.read<MyRequestsBloc>().add(const MyRequestsRequested());
+        context.read<FieldRequestsBloc>().add(const FieldRequestsRefreshRequested());
         messenger.showSnackBar(SnackBar(content: Text(error.message)));
       case WashRequestFormFailed(cause: NetworkException(outcomeUnknown: true) && final cause):
-        context.read<MyRequestsBloc>().add(const MyRequestsRequested());
+        context.read<FieldRequestsBloc>().add(const FieldRequestsRefreshRequested());
         messenger.showSnackBar(SnackBar(content: Text(failureMessage(cause))));
       case WashRequestFormFailed():
         messenger.showSnackBar(const SnackBar(content: Text('Slanje nije uspelo. Pokušajte ponovo.')));

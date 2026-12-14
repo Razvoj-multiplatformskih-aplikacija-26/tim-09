@@ -114,6 +114,7 @@ void main() {
     expect: () {
       final cancelled = upcoming.copyWith(
         status: Cancelled(reason: 'Otkazao klijent.', cancelledBy: client.id, at: now),
+        version: 1,
       );
       return [
         MyRequestsLoaded(page: pageOf([upcoming]), cancellable: {upcoming.id}, cancellingId: upcoming.id),

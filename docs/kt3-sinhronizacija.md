@@ -45,8 +45,28 @@ Prekinuta veza, timeout, 408, 429 ili serverski problem ostavljaju operaciju u r
 6. Pri offline startu koristiti samo podatke prethodno potvrđenog, još neisteklog naloga i njegov token iz bezbednog skladišta. Pri isteku ili odjavi ukloniti lokalne podatke, prijavu i projekcije. Odjava bez mreže objašnjava da je uređaj odjavljen i da red čeka ponovnu prijavu istog vlasnika. Sačuvati neposlate operacije odvojeno po vlasniku. Proveriti generaciju sesije i pre upisa osveženja koje je počelo pre odjave.
 7. Napraviti Android Kotlin plugin za jednokratnu lokaciju. WashLocationReader je zajednički port. Mobilni adapter prevodi rezultat kanala u location ili permissionDenied, unavailable, unsupported. Preko Pigeon-a ili jednog kanala deklarisati komunikaciju na jednom mestu. Aplikacija koristi prijavljenu lokaciju samo pri početku i tada je opciono upisuje u operaciju.
 
+### Kako je povezano
+
+| Tačka | Gde | Šta radi |
+| --- | --- | --- |
+| 1 | `apps/mobile/lib/data/offline/local_database.dart` | Drift šema: `accounts`, `confirmed_requests`, `projections`, `queued_changes`, `rejected_changes`, `owner_states`. Generisani deo: `dart run build_runner build` iz `apps/mobile`. |
+| 1, 2, 4, 5 | `drift_wash_store.dart` (`DriftWashStore`) | Implementira `OfflineRequests` i `WashChangeQueue`. Prikaz je projekcija ako postoji, inače potvrđeni zapis. `enqueue` u jednoj transakciji proverava verziju, vezuje `previousKey`, primenjuje domen i upisuje projekciju i operaciju. `confirm` i `reject` su po jedna transakcija; projekcija se ponovo izvodi iz potvrđenog zapisa i preostalih operacija. Odbijanje se čuva do `acknowledge` i označava vlasnika za osvežavanje. |
+| 3 | `field_sync.dart` (`FieldSync`) | Pravi `WashSync` sa `changeSender` iz `AppDependencies`. Okidači: otvaranje prijavljenog dela, svakih 5 s, povratak u prvi plan, povratak veze (`connectivity_plus`), posle upisa u red i posle potvrde prijave. Zatvara se u `dispose` prijavljenog dela. |
+| 3, 6 | `offline_auth_repository.dart` | `activeSession` vraća vlasnika i `generation` iz `networkSession` samo za potvrđenu, neisteklu prijavu. Pokretanje bez mreže prihvata samo sačuvan potvrđen nalog koji nije istekao i ima token. Odjava bez mreže briše token i lokalne podatke, a red ostaje vlasniku; ekran prijave to objašnjava. Osvežavanje koje je počelo u drugoj generaciji se ne upisuje. |
+| 7 | `packages/wash_location`, `apps/mobile/lib/data/channel_wash_location.dart` | Jedan kanal `carwash/wash_location`, metoda `read`, opisan u `WashLocationChannel`. Kotlin traži dozvolu i jednom čita poziciju (`LocationManagerCompat.getCurrentLocation`, rok 10 s). Adapter prevodi odgovor u `location`, `permissionDenied`, `unavailable` ili `unsupported`. Lokacija se čita samo pri početku pranja i nikad ga ne blokira. |
+
+Ekrani: lista i detalj čitaju lokalnu bazu kroz `FieldRequestsBloc` i `FieldRequestDetailBloc`. Perač ima „Započni pranje“ i „Završi pranje“, a klijent „Otkaži“. Dostupnost dugmadi računa isti domen (`availableWashChanges`). Zahtev koji čeka potvrdu nosi oznaku „Čeka slanje“. Odbijena radnja je vidljiva dok korisnik ne pritisne „U redu“. Bez veze lista ostaje, uz „Bez veze sa serverom. Prikaz od …“. Kreiranje novog zahteva ostaje mrežna radnja. U fake konfiguraciji meni „Simulacija“ ima „Prekini vezu“ i „Vrati vezu“.
+
 ## Provere
 
 Za punu demonstraciju uz postojeće README komande koristiti sveže demo podatke. Marko ima dodeljeni zahtev seed-3 sa Jovanom, a Stefan ima zahtev seed-4 u toku. Na svežem seed-u termin za seed-3 je sutra u 11 po poslovnom vremenu. Za naknadnu demonstraciju sukoba kreirati nov zahtev najmanje dva sata unapred, pa dodeliti slobodnog perača. To ostavlja više od sat vremena za KT2 pravilo otkazivanja. Budući da se podaci čuvaju u volumenu, restart servera ne vraća već odigrane radnje.
 
-Testovi servera i zajedničkog motora pokrivaju ponovljeni ključ, sukob, istu nameru, dva konkurentna poziva, istek, prekid i ponovni pokušaj. Fizički restart mobilnog klijenta, lokalni prikaz i Kotlin plugin proveravaju se kada se poveže Drift i nativni adapter.
+Testovi servera i zajedničkog motora pokrivaju ponovljeni ključ, sukob, istu nameru, dva konkurentna poziva, istek, prekid i ponovni pokušaj.
+
+Mobilni testovi (`apps/mobile/test`) se pokreću iz `apps/mobile`, jer se tamo gradi nativni `sqlite3`.
+
+- `offline_store_test.dart` pokriva restart nad pravom datotekom baze, lokalni prikaz i odvojen potvrđeni zapis, vezivanje početka i završetka, `confirm` sa novijom operacijom i sa `null`, `reject` i `acknowledge` po vlasniku, `retry`, pokretanje bez mreže samo za potvrđen neistekao nalog, istek i osvežavanje koje je počelo pre odjave.
+- `field_work_test.dart` i ostali widget testovi pokrivaju dugmad perača, privremeno stanje bez mreže, ponovni pokušaj posle 5 s, odbijanje na serveru i odjavu bez mreže, posle koje red čeka istog vlasnika.
+- `channel_wash_location_test.dart` proverava prevod kanala.
+
+Kotlin deo plugina ima JVM testove: iz `apps/mobile/android` pokrenuti `gradlew :wash_location:testDebugUnitTest`.
