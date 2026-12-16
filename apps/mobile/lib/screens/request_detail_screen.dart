@@ -34,6 +34,7 @@ class RequestDetailScreen extends StatelessWidget {
                 : () => field.add(FieldChangeRequested(request, kind));
             return _DetailBody(
               request: request,
+              connection: ready,
               washerLate: isWasherLate(request, now: now),
               pending: ready?.pending.contains(request.id) ?? false,
               busy: ready?.busyId == request.id,
@@ -82,9 +83,13 @@ class _DetailBody extends StatelessWidget {
     this.pending = false,
     this.busy = false,
     this.rejected = const [],
+    this.connection,
   });
 
   final WashRequest request;
+
+  /// Stanje liste, za isti prikaz veze kao na listi; `null` dok lista nije spremna.
+  final FieldRequestsReady? connection;
   final VoidCallback? onStart;
   final VoidCallback? onComplete;
   final VoidCallback? onCancel;
@@ -129,6 +134,8 @@ class _DetailBody extends StatelessWidget {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(CarWashTheme.gutter, 4, CarWashTheme.gutter, 24),
               children: [
+                if (connection case final ready?)
+                  Padding(padding: const EdgeInsets.only(bottom: 12), child: ConnectionStatus(ready)),
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.all(20),

@@ -1,5 +1,6 @@
 package rs.carwashgo.wash_location
 
+import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
 import io.flutter.plugin.common.MethodCall
@@ -19,9 +20,27 @@ internal class WashLocationPluginTest {
 
     @Test
     fun bezAndroidKontekstaLokacijaNijeDostupna() {
-        val result = Mockito.mock(MethodChannel.Result::class.java)
-        WashLocationPlugin().onMethodCall(MethodCall(WashLocationPlugin.READ, null), result)
-        Mockito.verify(result).success(mapOf("status" to "unavailable"))
+        for (method in listOf(WashLocationPlugin.PERMISSION, WashLocationPlugin.READ)) {
+            val result = Mockito.mock(MethodChannel.Result::class.java)
+            WashLocationPlugin().onMethodCall(MethodCall(method, null), result)
+            Mockito.verify(result).success(mapOf("status" to "unavailable"))
+        }
+    }
+
+    @Test
+    fun odgovorNaDijalogZaDozvolu() {
+        val granted = PackageManager.PERMISSION_GRANTED
+        val denied = PackageManager.PERMISSION_DENIED
+        assertEquals(mapOf("status" to "granted"), WashLocationPlugin.permissionReply(intArrayOf(denied, granted)))
+        assertEquals(mapOf("status" to "permissionDenied"), WashLocationPlugin.permissionReply(intArrayOf(denied, denied)))
+        assertEquals(mapOf("status" to "permissionDenied"), WashLocationPlugin.permissionReply(intArrayOf()))
+    }
+
+    @Test
+    fun rezultatDijalogaBezCekanjaSeSamoPrihvata() {
+        val plugin = WashLocationPlugin()
+        assertEquals(true, plugin.onRequestPermissionsResult(9124, arrayOf(), intArrayOf()))
+        assertEquals(false, plugin.onRequestPermissionsResult(1, arrayOf(), intArrayOf()))
     }
 
     @Test

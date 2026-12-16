@@ -93,22 +93,11 @@ class MyRequestsScreen extends StatelessWidget {
             onAcknowledge: () => bloc.add(FieldRejectionAcknowledged(rejection.key)),
           ),
         ),
-      if (state.offline != null)
+      if (state.offline != null || refreshedAt != null)
         Padding(
-          padding: const EdgeInsets.only(top: 16),
-          child: _Strip(
-            icon: Icons.cloud_off_outlined,
-            text: refreshedAt == null
-                ? 'Bez veze sa serverom.'
-                : 'Bez veze sa serverom. Prikaz od ${formatDateAndTime(refreshedAt.toLocal())}.',
-            action: TextButton(
-              onPressed: state.refreshing ? null : () => bloc.add(const FieldRequestsRefreshRequested()),
-              child: const Text('Pokušaj ponovo'),
-            ),
-          ),
+          padding: EdgeInsets.only(top: state.offline != null ? 16 : 12),
+          child: ConnectionStatus(state),
         ),
-      if (state.offline == null && refreshedAt != null)
-        Padding(padding: const EdgeInsets.only(top: 12), child: _RefreshedLine(refreshedAt)),
       if (state.pending.isNotEmpty)
         Padding(
           padding: const EdgeInsets.only(top: 16),
@@ -281,6 +270,34 @@ class _Strip extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// Stanje veze i vreme poslednjeg uspešnog osvežavanja, isto na listi i na detalju.
+/// Bez veze: poruka sa vremenom prikaza i „Pokušaj ponovo“; sa vezom: vreme poslednjeg osvežavanja.
+class ConnectionStatus extends StatelessWidget {
+  const ConnectionStatus(this.state, {super.key});
+
+  final FieldRequestsReady state;
+
+  @override
+  Widget build(BuildContext context) {
+    final refreshedAt = state.refreshedAt;
+    if (state.offline != null) {
+      return _Strip(
+        icon: Icons.cloud_off_outlined,
+        text: refreshedAt == null
+            ? 'Bez veze sa serverom.'
+            : 'Bez veze sa serverom. Prikaz od ${formatDateAndTime(refreshedAt.toLocal())}.',
+        action: TextButton(
+          onPressed: state.refreshing
+              ? null
+              : () => context.read<FieldRequestsBloc>().add(const FieldRequestsRefreshRequested()),
+          child: const Text('Pokušaj ponovo'),
+        ),
+      );
+    }
+    return refreshedAt == null ? const SizedBox.shrink() : _RefreshedLine(refreshedAt);
   }
 }
 

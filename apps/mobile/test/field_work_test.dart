@@ -147,4 +147,26 @@ void main() {
     expect(find.textContaining('Bez veze'), findsNothing);
     expect(find.textContaining('Povezano · osveženo'), findsOneWidget);
   });
+
+  testApp('otvoren detalj sam prikaže prekid uz vreme osvežavanja i sam ga skloni', (tester) async {
+    final dependencies = await pumpApp(tester, signedIn: washerUser);
+    final fake = dependencies.fakeCarWash!;
+    await tester.tap(find.text('Prihvaćen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Zahtev za pranje'), findsOneWidget);
+    expect(find.textContaining('Povezano · osveženo'), findsOneWidget);
+
+    fake.failingRequests = 1000;
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Bez veze sa serverom. Prikaz od'), findsOneWidget);
+    expect(find.text('Prihvaćen'), findsOneWidget, reason: 'podaci zahteva ostaju vidljivi');
+    expect(find.text('Započni pranje'), findsOneWidget);
+
+    fake.failingRequests = 0;
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Bez veze'), findsNothing);
+    expect(find.textContaining('Povezano · osveženo'), findsOneWidget);
+  });
 }

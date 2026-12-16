@@ -6,6 +6,7 @@ import 'package:wash_location/wash_location.dart';
 /// Mobilni adapter porta [WashLocationReader] nad Android pluginom `wash_location`.
 ///
 /// Lokacija je dodatak početku pranja: svaki neuspeh se prevodi u razlog, nikada u izuzetak.
+/// Dozvola se traži bez roka, jer korisnik odlučuje koliko dugo; rok važi tek za samo čitanje pozicije.
 final class ChannelWashLocationReader implements WashLocationReader {
   const ChannelWashLocationReader([this.channel = const WashLocationChannel()]);
 
@@ -14,6 +15,8 @@ final class ChannelWashLocationReader implements WashLocationReader {
   @override
   Future<WashLocationResult> read() async {
     try {
+      final permission = await channel.permission();
+      if (permission?[WashLocationChannel.statusKey] != WashLocationChannel.granted) return fromChannel(permission);
       return fromChannel(await channel.read().timeout(WashLocationChannel.timeout + const Duration(seconds: 2)));
     } on MissingPluginException {
       return (location: null, failure: WashLocationFailure.unsupported);

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/data/channel_wash_location.dart';
@@ -13,22 +15,45 @@ void main() {
   void answer(Object? Function(MethodCall call) reply) =>
       messenger.setMockMethodCallHandler(channel, (call) async => reply(call));
 
-  test('pročitana pozicija postaje lokacija; poziv je jedna metoda jednog kanala', () async {
+  Object? granted(MethodCall call, Object? reading) =>
+      call.method == WashLocationChannel.permissionMethod ? {'status': 'granted'} : reading;
+
+  test('prvo dozvola, pa čitanje; pročitana pozicija postaje lokacija', () async {
     final calls = <String>[];
     answer((call) {
       calls.add(call.method);
-      return {'status': 'location', 'latitude': 44.81, 'longitude': 20.46};
+      return granted(call, {'status': 'location', 'latitude': 44.81, 'longitude': 20.46});
     });
     final result = await const ChannelWashLocationReader().read();
-    expect(calls, [WashLocationChannel.readMethod]);
+    expect(calls, [WashLocationChannel.permissionMethod, WashLocationChannel.readMethod]);
     expect(result.failure, isNull);
     expect((result.location!.latitude, result.location!.longitude), (44.81, 20.46));
   });
 
-  test('odbijena dozvola i nedostupna lokacija imaju svoje razloge', () async {
-    answer((_) => {'status': 'permissionDenied'});
+  testWidgets('dugo razmišljanje u dijalogu za dozvolu ne troši rok lokacije', (tester) async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == WashLocationChannel.permissionMethod) {
+        await Future<void>.delayed(const Duration(seconds: 40));
+      }
+      return granted(call, {'status': 'location', 'latitude': 44.8125, 'longitude': 20.4612});
+    });
+    WashLocationResult? result;
+    unawaited(const ChannelWashLocationReader().read().then((value) => result = value));
+    await tester.pump(const Duration(seconds: 41));
+    await tester.pump();
+    expect(result?.failure, isNull);
+    expect(result?.location?.latitude, 44.8125);
+  });
+
+  test('odbijena dozvola ne čita poziciju; nedostupna lokacija ima svoj razlog', () async {
+    final calls = <String>[];
+    answer((call) {
+      calls.add(call.method);
+      return {'status': 'permissionDenied'};
+    });
     expect((await const ChannelWashLocationReader().read()).failure, WashLocationFailure.permissionDenied);
-    answer((_) => {'status': 'unavailable'});
+    expect(calls, [WashLocationChannel.permissionMethod]);
+    answer((call) => granted(call, {'status': 'unavailable'}));
     expect((await const ChannelWashLocationReader().read()).failure, WashLocationFailure.unavailable);
   });
 

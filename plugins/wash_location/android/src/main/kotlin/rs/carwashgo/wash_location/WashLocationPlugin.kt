@@ -22,8 +22,9 @@ import io.flutter.plugin.common.PluginRegistry
 /**
  * Jednokratno čitanje lokacije kada perač započne pranje.
  *
- * Protokol (kanal, metoda i oblik odgovora) opisan je na jednom mestu, u `lib/wash_location.dart`.
- * Plugin po potrebi traži dozvolu, pa čita jednu poziciju preko [LocationManagerCompat.getCurrentLocation].
+ * Protokol (kanal, metode i oblik odgovora) opisan je na jednom mestu, u `lib/wash_location.dart`.
+ * [PERMISSION] po potrebi traži dozvolu i čeka korisnika koliko god treba. [READ] nikad ne traži dozvolu,
+ * već jednom čita poziciju preko [LocationManagerCompat.getCurrentLocation], sa rokom [TIMEOUT_MILLIS].
  * Odgovor je uvek mapa sa ključem `status`; greške se ne bacaju, jer početak pranja ne sme da zavisi od lokacije.
  */
 class WashLocationPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware,
@@ -48,17 +49,21 @@ class WashLocationPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activ
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
-        if (call.method != READ) {
-            result.notImplemented()
-            return
+        when (call.method) {
+            PERMISSION -> askPermission(result)
+            READ -> read(result)
+            else -> result.notImplemented()
         }
+    }
+
+    private fun askPermission(result: MethodChannel.Result) {
         val appContext = context
         if (appContext == null) {
             result.success(status(UNAVAILABLE))
             return
         }
         if (hasPermission(appContext)) {
-            locate(appContext, result)
+            result.success(status(GRANTED))
             return
         }
         val activity: Activity? = binding?.activity
@@ -70,16 +75,20 @@ class WashLocationPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activ
         ActivityCompat.requestPermissions(activity, PERMISSIONS, PERMISSION_REQUEST)
     }
 
+    private fun read(result: MethodChannel.Result) {
+        val appContext = context
+        when {
+            appContext == null -> result.success(status(UNAVAILABLE))
+            !hasPermission(appContext) -> result.success(status(PERMISSION_DENIED))
+            else -> locate(appContext, result)
+        }
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray): Boolean {
         if (requestCode != PERMISSION_REQUEST) return false
         val result = waitingForPermission ?: return true
         waitingForPermission = null
-        val appContext = context
-        if (appContext != null && grantResults.any { it == PackageManager.PERMISSION_GRANTED }) {
-            locate(appContext, result)
-        } else {
-            result.success(status(PERMISSION_DENIED))
-        }
+        result.success(permissionReply(grantResults))
         return true
     }
 
@@ -141,7 +150,9 @@ class WashLocationPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activ
 
     companion object {
         const val CHANNEL = "carwash/wash_location"
+        const val PERMISSION = "permission"
         const val READ = "read"
+        const val GRANTED = "granted"
         const val LOCATED = "location"
         const val PERMISSION_DENIED = "permissionDenied"
         const val UNAVAILABLE = "unavailable"
@@ -154,6 +165,10 @@ class WashLocationPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activ
         )
 
         fun status(value: String): Map<String, Any> = mapOf("status" to value)
+
+        /** Dovoljna je i približna lokacija; prazan niz znači da je dijalog prekinut, pa dozvola nije data. */
+        fun permissionReply(grantResults: IntArray): Map<String, Any> =
+            status(if (grantResults.any { it == PackageManager.PERMISSION_GRANTED }) GRANTED else PERMISSION_DENIED)
 
         fun located(location: Location): Map<String, Any> =
             mapOf("status" to LOCATED, "latitude" to location.latitude, "longitude" to location.longitude)
