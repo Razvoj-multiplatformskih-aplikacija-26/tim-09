@@ -69,8 +69,9 @@ void main() {
         location: FixedLocation((location: const WashLocation(latitude: 44.8, longitude: 20.4), failure: null)),
         afterQueued: () => woken++,
       );
+      final recorded = await record(by: washer, request: assigned(version: 4), kind: WashChangeKind.start);
       await record(by: washer, request: assigned(version: 4), kind: WashChangeKind.start);
-      await record(by: washer, request: assigned(version: 4), kind: WashChangeKind.start);
+      expect(recorded.locationFailure, isNull);
       final [first, second] = requests.queued;
       expect(first.key, isNot(second.key));
       expect(first.key, matches(RegExp(r'^[0-9a-f]{48}$')));
@@ -81,26 +82,45 @@ void main() {
       expect(woken, 2);
     });
 
-    test('odbijena dozvola ili nedostupna lokacija ne sprečavaju početak', () async {
+    test('odbijena dozvola ili nedostupna lokacija ne sprečavaju početak, a razlog se vraća', () async {
       for (final failure in WashLocationFailure.values) {
         final requests = RecordingRequests();
         final record = RecordWashChange(
           requests: requests,
           location: FixedLocation((location: null, failure: failure)),
         );
-        final result = await record(by: washer, request: assigned(), kind: WashChangeKind.start);
-        expect(result.isSuccess, isTrue);
+        final recorded = await record(by: washer, request: assigned(), kind: WashChangeKind.start);
+        expect(recorded.result.isSuccess, isTrue);
+        expect(recorded.locationFailure, failure);
         expect(requests.queued.single.location, isNull);
       }
+    });
+
+    test('bez čitača lokacije platforma je nepodržana; neispravna tačka nije dostupna', () async {
+      final none = await RecordWashChange(requests: RecordingRequests())(
+        by: washer,
+        request: assigned(),
+        kind: WashChangeKind.start,
+      );
+      expect(none.locationFailure, WashLocationFailure.unsupported);
+
+      final requests = RecordingRequests();
+      final invalid = await RecordWashChange(
+        requests: requests,
+        location: FixedLocation((location: const WashLocation(latitude: 120, longitude: 0), failure: null)),
+      )(by: washer, request: assigned(), kind: WashChangeKind.start);
+      expect(invalid.locationFailure, WashLocationFailure.unavailable);
+      expect(requests.queued.single.location, isNull);
     });
 
     test('lokacija se čita samo pri početku, a razlog šalje samo otkazivanje', () async {
       final requests = RecordingRequests();
       final reader = FixedLocation((location: const WashLocation(latitude: 1, longitude: 2), failure: null));
       final record = RecordWashChange(requests: requests, location: reader);
-      await record(by: washer, request: assigned(), kind: WashChangeKind.complete, reason: 'x');
+      final complete = await record(by: washer, request: assigned(), kind: WashChangeKind.complete, reason: 'x');
       await record(by: client, request: assigned(), kind: WashChangeKind.cancel, reason: 'Otkazao klijent.');
       expect(reader.reads, 0);
+      expect(complete.locationFailure, isNull);
       expect(requests.queued.first.reason, '');
       expect(requests.queued.last.reason, 'Otkazao klijent.');
     });
@@ -110,8 +130,8 @@ void main() {
         ..answer = const Failure(InvalidTransition(from: Submitted(), to: Submitted()));
       var woken = 0;
       final record = RecordWashChange(requests: requests, afterQueued: () => woken++);
-      final result = await record(by: washer, request: assigned(), kind: WashChangeKind.complete);
-      expect(result.errorOrNull, isA<InvalidTransition>());
+      final recorded = await record(by: washer, request: assigned(), kind: WashChangeKind.complete);
+      expect(recorded.result.errorOrNull, isA<InvalidTransition>());
       expect(woken, 0);
     });
   });

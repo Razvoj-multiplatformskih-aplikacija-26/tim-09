@@ -4,6 +4,15 @@ import 'package:use_cases/use_cases.dart';
 
 import 'support.dart';
 
+final class _Failing implements WashLocationReader {
+  const _Failing(this.failure);
+
+  final WashLocationFailure failure;
+
+  @override
+  Future<WashLocationResult> read() async => (location: null, failure: failure);
+}
+
 final class _Located implements WashLocationReader {
   int reads = 0;
 
@@ -93,5 +102,49 @@ void main() {
     await tester.tap(find.text('U redu'));
     await tester.pumpAndSettle();
     expect(find.textContaining('nije prihvaćen'), findsNothing);
+  });
+
+  testApp('odbijena dozvola: pranje počinje bez lokacije, uz razlog na ekranu', (tester) async {
+    final dependencies = await pumpApp(
+      tester,
+      signedIn: washerUser,
+      location: const _Failing(WashLocationFailure.permissionDenied),
+    );
+    await tester.tap(find.text('Započni pranje'));
+    await tester.pumpAndSettle();
+    expect(find.text('Početak pranja je zabeležen bez lokacije. Dozvola za lokaciju nije data.'), findsOneWidget);
+    expect(find.text('U toku'), findsOneWidget);
+    expect(dependencies.fakeCarWash!.appliedChanges, hasLength(1));
+  });
+
+  testApp('platforma bez podrške za lokaciju ima svoju poruku', (tester) async {
+    await pumpApp(tester, signedIn: washerUser, location: const _Failing(WashLocationFailure.unsupported));
+    await tester.tap(find.text('Započni pranje'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Početak pranja je zabeležen bez lokacije. Ovaj uređaj ne podržava očitavanje lokacije.'),
+      findsOneWidget,
+    );
+  });
+
+  testApp('dok je lista otvorena, prekid servera se prikaže sam i sam nestane posle uspešne provere', (tester) async {
+    final dependencies = await pumpApp(tester, signedIn: washerUser);
+    final fake = dependencies.fakeCarWash!;
+    expect(find.textContaining('Povezano · osveženo'), findsOneWidget);
+    expect(find.textContaining('Bez veze'), findsNothing);
+
+    // Server se ugasi; korisnik ništa ne dira.
+    fake.failingRequests = 1000;
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Bez veze sa serverom. Prikaz od'), findsOneWidget);
+    expect(find.text('Prihvaćen'), findsOneWidget, reason: 'poslednje učitani podaci ostaju');
+
+    // Server se vrati; sledeća provera sklanja poruku.
+    fake.failingRequests = 0;
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Bez veze'), findsNothing);
+    expect(find.textContaining('Povezano · osveženo'), findsOneWidget);
   });
 }

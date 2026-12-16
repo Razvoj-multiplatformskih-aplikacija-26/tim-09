@@ -20,6 +20,7 @@ final class FieldRequestsBloc extends Bloc<FieldRequestsEvent, FieldRequestsStat
     required this.refresh,
     required this.clock,
     required this.user,
+    this.connection,
     this.pageSize = 20,
   }) : super(const FieldRequestsLoading()) {
     on<FieldRequestsStarted>(_onStarted);
@@ -30,6 +31,8 @@ final class FieldRequestsBloc extends Bloc<FieldRequestsEvent, FieldRequestsStat
     on<FieldNoticeAcknowledged>(_onNoticeAcknowledged);
     on<_FieldSnapshotArrived>(_onSnapshot);
     on<_FieldWatchFailed>(_onWatchFailed);
+    on<_FieldConnectionChanged>(_onConnectionChanged);
+    _connectionSubscription = connection?.listen((cause) => add(_FieldConnectionChanged(cause)));
   }
 
   final OfflineRequests requests;
@@ -39,9 +42,14 @@ final class FieldRequestsBloc extends Bloc<FieldRequestsEvent, FieldRequestsStat
   final Future<void> Function() refresh;
   final Clock clock;
   final User user;
+
+  /// Ishod provera servera koje teku u pozadini: `null` kada je veza radila, inače razlog prekida.
+  /// Tako se prekid prikaže i skloni bez korisnikove radnje.
+  final Stream<Object?>? connection;
   final int pageSize;
 
   StreamSubscription<OfflineRequestsSnapshot>? _subscription;
+  StreamSubscription<Object?>? _connectionSubscription;
   int _offset = 0;
   bool _refreshing = false;
   Object? _offline;
@@ -68,9 +76,9 @@ final class FieldRequestsBloc extends Bloc<FieldRequestsEvent, FieldRequestsStat
     emit(current.copyWith(busyId: _busyId, clearBusy: false));
     FieldNotice notice;
     try {
-      final result = await record(by: user, request: event.request, kind: event.kind, reason: event.reason);
-      notice = switch (result) {
-        Success() => FieldChangeQueued(event.kind),
+      final recorded = await record(by: user, request: event.request, kind: event.kind, reason: event.reason);
+      notice = switch (recorded.result) {
+        Success() => FieldChangeQueued(event.kind, locationFailure: recorded.locationFailure),
         Failure(:final error) => FieldChangeRefused(error),
       };
     } on Exception catch (cause) {
@@ -119,6 +127,12 @@ final class FieldRequestsBloc extends Bloc<FieldRequestsEvent, FieldRequestsStat
     );
   }
 
+  void _onConnectionChanged(_FieldConnectionChanged event, Emitter<FieldRequestsState> emit) {
+    if (event.cause is SessionExpiredException) return;
+    _offline = event.cause;
+    _emitStatus(emit);
+  }
+
   void _onWatchFailed(_FieldWatchFailed event, Emitter<FieldRequestsState> emit) =>
       emit(FieldRequestsFailure(event.cause));
 
@@ -156,6 +170,7 @@ final class FieldRequestsBloc extends Bloc<FieldRequestsEvent, FieldRequestsStat
 
   @override
   Future<void> close() async {
+    await _connectionSubscription?.cancel();
     await _subscription?.cancel();
     return super.close();
   }

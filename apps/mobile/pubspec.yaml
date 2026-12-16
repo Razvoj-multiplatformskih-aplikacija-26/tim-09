@@ -35,7 +35,7 @@ dependencies:
   use_cases:
     path: ../../packages/use_cases
   wash_location:
-    path: ../../packages/wash_location
+    path: ../../plugins/wash_location
 
 dev_dependencies:
   build_runner: 2.16.1

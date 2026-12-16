@@ -74,5 +74,5 @@ kotlin {
 dependencies {
     implementation("androidx.core:core:1.13.1")
     testImplementation("org.jetbrains.kotlin:kotlin-test")
-    testImplementation("org.mockito:mockito-core:5.0.0")
+    testImplementation("org.mockito:mockito-core:5.25.0")
 }

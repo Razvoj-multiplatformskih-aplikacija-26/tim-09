@@ -51,3 +51,9 @@ final class _FieldWatchFailed extends FieldRequestsEvent {
 
   final Object cause;
 }
+
+final class _FieldConnectionChanged extends FieldRequestsEvent {
+  const _FieldConnectionChanged(this.cause);
+
+  final Object? cause;
+}

@@ -145,12 +145,15 @@ sealed class FieldNotice extends Equatable {
 
 /// Radnja je upisana u lokalni red i prikazana privremeno; server je potvrđuje kada stigne.
 final class FieldChangeQueued extends FieldNotice {
-  const FieldChangeQueued(this.kind);
+  const FieldChangeQueued(this.kind, {this.locationFailure});
 
   final WashChangeKind kind;
 
+  /// Zašto početak nije dobio lokaciju; `null` kada je lokacija snimljena ili se ne čita.
+  final WashLocationFailure? locationFailure;
+
   @override
-  List<Object?> get props => [kind];
+  List<Object?> get props => [kind, locationFailure];
 }
 
 /// Domen je lokalno odbio radnju nad onim što korisnik vidi (npr. rok za otkazivanje je prošao).

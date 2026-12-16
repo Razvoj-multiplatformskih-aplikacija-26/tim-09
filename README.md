@@ -107,7 +107,7 @@ flutter test apps/backoffice/test packages/ui/test packages/platform_adapters/te
 cd apps/mobile && flutter test
 ```
 
-Mobilni testovi se pokreću iz `apps/mobile`, jer Flutter tamo gradi nativni `sqlite3` za lokalnu bazu. Posle izmene Drift šeme generisani kod se obnavlja iz `apps/mobile` komandom `dart run build_runner build`. Kotlin testovi plugina za lokaciju pokreću se iz `apps/mobile/android` komandom `gradlew :wash_location:testDebugUnitTest`. Rad bez mreže je opisan u [docs/kt3-sinhronizacija.md](docs/kt3-sinhronizacija.md).
+Mobilni testovi se pokreću iz `apps/mobile`, jer Flutter tamo gradi nativni `sqlite3` za lokalnu bazu. Posle izmene Drift šeme generisani kod se obnavlja iz `apps/mobile` komandom `dart run build_runner build`. Kotlin testovi plugina za lokaciju (`plugins/wash_location`) pokreću se iz `apps/mobile/android` komandom `gradlew :wash_location:testDebugUnitTest`. Rad bez mreže je opisan u [docs/kt3-sinhronizacija.md](docs/kt3-sinhronizacija.md).
 
 Integracioni testovi koriste posebnu bazu `carwash_test` i obnavljaju samo njene testne podatke. Bez `TEST_DATABASE_PORT` serverska integraciona grupa se preskače. Port se može promeniti kroz istoimenu konfiguraciju.
 

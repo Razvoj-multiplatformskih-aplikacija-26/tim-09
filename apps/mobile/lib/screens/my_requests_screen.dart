@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:ui/ui.dart';
+import 'package:use_cases/use_cases.dart';
 
 import '../dependencies.dart';
 
@@ -106,6 +107,8 @@ class MyRequestsScreen extends StatelessWidget {
             ),
           ),
         ),
+      if (state.offline == null && refreshedAt != null)
+        Padding(padding: const EdgeInsets.only(top: 12), child: _RefreshedLine(refreshedAt)),
       if (state.pending.isNotEmpty)
         Padding(
           padding: const EdgeInsets.only(top: 16),
@@ -190,6 +193,12 @@ String changeLabel(WashChangeKind kind) => switch (kind) {
 
 /// Poruka posle radnje; radnja je tada samo zabeležena, a server je potvrđuje kada stigne.
 String fieldNoticeMessage(FieldNotice notice) => switch (notice) {
+  FieldChangeQueued(kind: WashChangeKind.start, locationFailure: WashLocationFailure.permissionDenied) =>
+    'Početak pranja je zabeležen bez lokacije. Dozvola za lokaciju nije data.',
+  FieldChangeQueued(kind: WashChangeKind.start, locationFailure: WashLocationFailure.unsupported) =>
+    'Početak pranja je zabeležen bez lokacije. Ovaj uređaj ne podržava očitavanje lokacije.',
+  FieldChangeQueued(kind: WashChangeKind.start, locationFailure: WashLocationFailure.unavailable) =>
+    'Početak pranja je zabeležen bez lokacije. Lokacija trenutno nije dostupna.',
   FieldChangeQueued(kind: WashChangeKind.start) => 'Početak pranja je zabeležen.',
   FieldChangeQueued(kind: WashChangeKind.complete) => 'Završetak pranja je zabeležen.',
   FieldChangeQueued(kind: WashChangeKind.cancel) => 'Otkazivanje je zabeleženo.',
@@ -274,6 +283,30 @@ class _Strip extends StatelessWidget {
     );
   }
 }
+
+/// Kada je lista poslednji put uspešno preuzeta sa servera; vidljivo i dok veza radi.
+class _RefreshedLine extends StatelessWidget {
+  const _RefreshedLine(this.refreshedAt);
+
+  final DateTime refreshedAt;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = theme.colorScheme.onSurfaceVariant;
+    return Row(
+      children: [
+        Icon(Icons.cloud_done_outlined, size: 18, color: color),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(refreshedMessage(refreshedAt), style: theme.textTheme.bodySmall?.copyWith(color: color)),
+        ),
+      ],
+    );
+  }
+}
+
+String refreshedMessage(DateTime refreshedAt) => 'Povezano · osveženo ${formatDateAndTime(refreshedAt.toLocal())}';
 
 /// Oznaka da prikazano stanje još čeka potvrdu servera.
 class PendingBadge extends StatelessWidget {

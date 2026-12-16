@@ -166,6 +166,7 @@ class _SignedInAppState extends State<_SignedInApp> with WidgetsBindingObserver 
           requests: _dependencies.store,
           record: _dependencies.recordFor(_sync),
           refresh: _sync.refresh,
+          connection: _sync.connection,
           clock: _dependencies.clock,
           user: widget.user,
         )..add(const FieldRequestsStarted()),

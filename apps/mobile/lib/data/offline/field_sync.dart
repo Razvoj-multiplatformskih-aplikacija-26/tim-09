@@ -10,6 +10,9 @@ import 'offline_auth_repository.dart';
 ///
 /// Okidači: otvaranje prijavljenog dela ([start]), svakih [interval], povratak u prvi plan i vraćanje veze
 /// ([nudge]), posle upisa u red i posle svake potvrde prijave na serveru.
+///
+/// Svaka provera (okidač ili ručno osvežavanje) ide do servera i objavljuje ishod u [connection]:
+/// `null` posle uspeha, a razlog kada server nije dostupan. Tako lista sama pokaže prekid i sama ga skloni.
 final class FieldSync {
   FieldSync({
     required this.owner,
@@ -37,6 +40,7 @@ final class FieldSync {
   final Stream<void>? connectivity;
 
   final WashSync _wash;
+  final _connection = StreamController<Object?>.broadcast();
   final List<StreamSubscription<Object?>> _subscriptions = [];
   Timer? _timer;
   Future<void>? _checking;
@@ -51,7 +55,10 @@ final class FieldSync {
       ..add(connectivity?.listen((_) => nudge()) ?? const Stream<void>.empty().listen(null));
   }
 
-  /// Proverava prijavu, šalje red i, posle odbijanja, osvežava prikaz sa servera.
+  /// Ishod poslednje provere servera: `null` kada je veza radila, inače razlog prekida.
+  Stream<Object?> get connection => _connection.stream;
+
+  /// Proverava prijavu, šalje red i osvežava prikaz sa servera.
   void nudge() {
     if (_closed) return;
     unawaited(_checking ??= _check().whenComplete(() => _checking = null));
@@ -60,22 +67,44 @@ final class FieldSync {
   /// Ručno osvežavanje: prvo red, pa sveža lista u lokalnu bazu. Baca izuzetak kada server nije dostupan.
   Future<void> refresh() async {
     if (_closed) return;
-    await auth.confirm();
-    await _wash.sync();
-    if (_closed) return;
-    await store.refresh(owner);
+    try {
+      await _contact();
+      _publish(null);
+    } on SessionExpiredException {
+      rethrow;
+    } on RepositoryException catch (cause) {
+      _publish(cause);
+      rethrow;
+    }
   }
 
   Future<void> _check() async {
     try {
       await auth.checkExpiry();
       if (_closed || auth.session?.user.id != owner) return;
-      if (!await auth.confirm()) return;
-      await _wash.sync();
-      if (!_closed && await store.needsRefresh(owner)) await store.refresh(owner);
-    } on RepositoryException {
-      // Bez mreže: sledeći okidač pokušava ponovo.
+      await _contact();
+      _publish(null);
+    } on SessionExpiredException {
+      // Prijava je istekla; AuthBloc vraća korisnika na prijavu.
+    } on RepositoryException catch (cause) {
+      // Bez mreže: sledeći okidač pokušava ponovo, a lista prikazuje prekid.
+      _publish(cause);
     }
+  }
+
+  /// Jedan odlazak do servera: potvrda prijave, slanje reda i sveža lista.
+  Future<void> _contact() async {
+    if (!await auth.confirm()) {
+      if (auth.session == null) throw const SessionExpiredException();
+      throw const NetworkException('Prijava nije potvrđena na serveru.');
+    }
+    await _wash.sync();
+    if (_closed) return;
+    await store.refresh(owner);
+  }
+
+  void _publish(Object? cause) {
+    if (!_closed) _connection.add(cause);
   }
 
   Future<void> _afterConfirmation() async {
@@ -97,5 +126,6 @@ final class FieldSync {
     }
     await closing;
     await _checking;
+    await _connection.close();
   }
 }
