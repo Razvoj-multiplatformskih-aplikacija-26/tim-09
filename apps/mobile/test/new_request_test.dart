@@ -25,7 +25,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('loša registarska oznaka prikazuje poruku iz pravila R2', (tester) async {
+  testApp('loša registarska oznaka prikazuje poruku iz pravila R2', (tester) async {
     await pumpApp(tester);
     await openForm(tester);
     await tester.enterText(find.widgetWithText(TextFormField, 'Registarska oznaka'), 'BG123');
@@ -37,7 +37,7 @@ void main() {
     expect(find.textContaining('mora biti u formatu'), findsNothing);
   });
 
-  testWidgets('napomena od 301 znaka prikazuje poruku iz pravila R1', (tester) async {
+  testApp('napomena od 301 znaka prikazuje poruku iz pravila R1', (tester) async {
     await pumpApp(tester);
     await openForm(tester);
     await tester.enterText(find.widgetWithText(TextFormField, 'Napomena za perača (nije obavezna)'), 'a' * 301);
@@ -45,7 +45,7 @@ void main() {
     expect(find.text('Napomena može imati najviše 300 znakova.'), findsOneWidget);
   });
 
-  testWidgets('cena se menja sa tipom vozila i uslugom', (tester) async {
+  testApp('cena se menja sa tipom vozila i uslugom', (tester) async {
     await pumpApp(tester);
     await openForm(tester);
     expect(find.text('1.400 RSD · 45 min'), findsOneWidget);
@@ -54,7 +54,7 @@ void main() {
     expect(find.text('2.900 RSD · 1 h 30 min'), findsOneWidget);
   });
 
-  testWidgets('poslat zahtev se pojavljuje u listi kao prijavljen', (tester) async {
+  testApp('poslat zahtev se pojavljuje u listi kao prijavljen', (tester) async {
     await pumpApp(tester);
     expect(find.text('Prijavljen'), findsOneWidget);
 
@@ -64,7 +64,7 @@ void main() {
     expect(find.textContaining('BG 777-XY'), findsOneWidget);
   });
 
-  testWidgets('četvrti zahtev na čekanju se odbija porukom iz pravila R6, odmah', (tester) async {
+  testApp('četvrti zahtev na čekanju se odbija porukom iz pravila R6, odmah', (tester) async {
     await pumpApp(tester);
     await submitRequest(tester, plate: 'BG 777-XY');
 
@@ -75,7 +75,7 @@ void main() {
     expect(find.text('Pošalji zahtev'), findsOneWidget);
   });
 
-  testWidgets('prazna forma prikazuje obavezna polja bez slanja', (tester) async {
+  testApp('prazna forma prikazuje obavezna polja bez slanja', (tester) async {
     await pumpApp(tester);
     await openForm(tester);
     await tester.tap(find.text('Pošalji zahtev'));
@@ -86,7 +86,7 @@ void main() {
     expect(find.text('Zahtev je poslat.'), findsNothing);
   });
 
-  testWidgets('neuspelo slanje čuva unos i sledeći pokušaj može uspeti', (tester) async {
+  testApp('neuspelo slanje čuva unos i sledeći pokušaj može uspeti', (tester) async {
     final dependencies = await pumpApp(tester);
     dependencies.fakeCarWash!.failingRequests = 1;
     await submitRequest(tester, plate: 'BG 555-XY');
@@ -99,7 +99,7 @@ void main() {
     expect(find.textContaining('BG 555-XY'), findsOneWidget);
   });
 
-  testWidgets('kalendar ide po satu aplikacije i nudi samo dane koje pravilo o terminu dozvoljava', (tester) async {
+  testApp('kalendar ide po satu aplikacije i nudi samo dane koje pravilo o terminu dozvoljava', (tester) async {
     await pumpApp(tester);
     await openForm(tester);
     await tester.tap(find.text('Izaberite datum i vreme'));

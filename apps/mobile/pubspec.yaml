@@ -10,10 +10,17 @@ resolution: workspace
 dependencies:
   api_client:
     path: ../../packages/api_client
+  api_mapping:
+    path: ../../packages/api_mapping
   blocs:
     path: ../../packages/blocs
+  connectivity_plus: 7.3.2
+  contracts:
+    path: ../../packages/contracts
   domain:
     path: ../../packages/domain
+  drift: 2.36.0
+  drift_flutter: 0.3.1
   flutter:
     sdk: flutter
   flutter_bloc: 9.1.1
@@ -27,8 +34,12 @@ dependencies:
     path: ../../packages/ui
   use_cases:
     path: ../../packages/use_cases
+  wash_location:
+    path: ../../plugins/wash_location
 
 dev_dependencies:
+  build_runner: 2.16.1
+  drift_dev: 2.36.0
   flutter_launcher_icons: 0.14.4
   flutter_lints: 6.0.0
   flutter_native_splash: 2.4.8

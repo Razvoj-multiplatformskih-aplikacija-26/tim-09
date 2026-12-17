@@ -71,6 +71,7 @@ void main() {
     expect: () {
       final cancelled = many.first.copyWith(
         status: Cancelled(reason: 'Otkazao klijent.', cancelledBy: client.id, at: now),
+        version: 1,
       );
       return [
         RequestDetailLoaded(many.first, canCancel: true, cancelling: true),

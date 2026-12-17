@@ -14,6 +14,7 @@ workspace:
   - packages/api_mapping
   - packages/domain
   - packages/platform_adapters
+  - plugins/wash_location
   - packages/use_cases
   - packages/blocs
   - packages/ui

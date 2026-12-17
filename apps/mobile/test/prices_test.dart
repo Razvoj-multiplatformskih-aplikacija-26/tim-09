@@ -6,7 +6,7 @@ import 'package:ui/ui.dart';
 import 'support.dart';
 
 void main() {
-  testWidgets('cenovnik prikazuje cenu i trajanje za svako vozilo i uslugu iz domena', (tester) async {
+  testApp('cenovnik prikazuje cenu i trajanje za svako vozilo i uslugu iz domena', (tester) async {
     await pumpApp(tester);
     await tester.tap(find.byType(NavigationDestination).last);
     await tester.pumpAndSettle();

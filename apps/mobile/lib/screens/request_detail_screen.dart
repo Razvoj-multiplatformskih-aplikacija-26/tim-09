@@ -4,63 +4,64 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:ui/ui.dart';
 
+import '../dependencies.dart';
 import 'my_requests_screen.dart';
 
-/// Detalj jednog zahteva na adresi /requests/:id. Zahtev čita sa servera po ID-ju,
-/// pa adresa radi i kada zapis nije na učitanoj stranici liste.
+/// Detalj jednog zahteva na adresi /requests/:id, iz lokalne baze, pa radi i bez mreže.
+/// Radnje idu kroz isti [FieldRequestsBloc] kao lista: beleže se u red i prikazuju privremeno.
 class RequestDetailScreen extends StatelessWidget {
   const RequestDetailScreen({super.key, required this.id});
 
   final WashRequestId id;
 
-  void _onState(BuildContext context, RequestDetailState state) {
-    if (state is! RequestDetailLoaded) return;
-    final notice = state.notice;
-    if (notice == null) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(cancellationMessage(notice))));
-    context.read<RequestDetailBloc>().add(const RequestDetailNoticeAcknowledged());
-    if (notice is RequestCancelled || notice is CancellationRejected) {
-      context.read<MyRequestsBloc>().add(const MyRequestsRequested());
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    final bloc = context.read<RequestDetailBloc>();
-    return BlocConsumer<RequestDetailBloc, RequestDetailState>(
-      listenWhen: (previous, current) => current is RequestDetailLoaded && current.notice != null,
-      listener: _onState,
+    final field = context.read<FieldRequestsBloc>();
+    return BlocBuilder<FieldRequestDetailBloc, FieldRequestDetailState>(
       builder: (context, state) => switch (state) {
-        RequestDetailLoaded(:final request, :final canCancel, :final washerLate, :final cancelling) => _DetailBody(
-          request: request,
-          washerLate: washerLate,
-          busy: cancelling,
-          onCancel: canCancel && !cancelling
-              ? () async {
-                  if (await askCancellation(context, request)) {
-                    bloc.add(const RequestDetailCancelRequested(reason: 'Otkazao klijent.'));
-                  }
-                }
-              : null,
-          onRefresh: () async => bloc.add(const RequestDetailRequested(quiet: true)),
+        FieldRequestDetailLoaded(:final request) => BlocBuilder<FieldRequestsBloc, FieldRequestsState>(
+          builder: (context, list) {
+            final ready = list is FieldRequestsReady ? list : null;
+            final user = context.read<User>();
+            final now = context.read<AppDependencies>().clock.now();
+            final allowed = ready == null || ready.busyId != null
+                ? const <WashChangeKind>{}
+                : availableWashChanges(user, request, now);
+            VoidCallback? action(WashChangeKind kind) => !allowed.contains(kind)
+                ? null
+                : kind == WashChangeKind.cancel
+                ? () => confirmCancellation(context, request)
+                : () => field.add(FieldChangeRequested(request, kind));
+            return _DetailBody(
+              request: request,
+              connection: ready,
+              washerLate: isWasherLate(request, now: now),
+              pending: ready?.pending.contains(request.id) ?? false,
+              busy: ready?.busyId == request.id,
+              rejected: [...?ready?.rejected.where((item) => item.change.requestId == request.id)],
+              onAcknowledge: (key) => field.add(FieldRejectionAcknowledged(key)),
+              onStart: action(WashChangeKind.start),
+              onComplete: action(WashChangeKind.complete),
+              onCancel: action(WashChangeKind.cancel),
+              onRefresh: () async => field.add(const FieldRequestsRefreshRequested()),
+            );
+          },
         ),
-        RequestDetailLoading() => Scaffold(
+        FieldRequestDetailLoading() => Scaffold(
           appBar: AppBar(title: const Text('Zahtev')),
           body: const Center(child: CircularProgressIndicator()),
         ),
-        RequestDetailUnavailable() => Scaffold(
+        FieldRequestDetailUnavailable() => Scaffold(
           appBar: AppBar(title: const Text('Zahtev')),
           body: const Center(child: EmptyView(title: 'Zahtev nije pronađen ili nije dostupan.')),
         ),
-        RequestDetailFailure(:final cause) => Scaffold(
+        FieldRequestDetailFailure(:final cause) => Scaffold(
           appBar: AppBar(title: const Text('Zahtev')),
           body: Center(
             child: SingleChildScrollView(
               child: FailureView(
                 message: failureMessage(cause),
-                onRetry: () => bloc.add(const RequestDetailRequested()),
+                onRetry: () => field.add(const FieldRequestsRefreshRequested()),
               ),
             ),
           ),
@@ -73,16 +74,30 @@ class RequestDetailScreen extends StatelessWidget {
 class _DetailBody extends StatelessWidget {
   const _DetailBody({
     required this.request,
-    required this.onCancel,
-    required this.washerLate,
-    required this.busy,
     required this.onRefresh,
+    required this.onAcknowledge,
+    this.onStart,
+    this.onComplete,
+    this.onCancel,
+    this.washerLate = false,
+    this.pending = false,
+    this.busy = false,
+    this.rejected = const [],
+    this.connection,
   });
 
   final WashRequest request;
+
+  /// Stanje liste, za isti prikaz veze kao na listi; `null` dok lista nije spremna.
+  final FieldRequestsReady? connection;
+  final VoidCallback? onStart;
+  final VoidCallback? onComplete;
   final VoidCallback? onCancel;
   final bool washerLate;
+  final bool pending;
   final bool busy;
+  final List<FieldRejection> rejected;
+  final void Function(String key) onAcknowledge;
   final Future<void> Function() onRefresh;
 
   /// Šta se desilo zahtevu, po stanju. Bez `default`: novo stanje traži red i ovde.
@@ -101,7 +116,6 @@ class _DetailBody extends StatelessWidget {
     final slot = request.slot;
     final note = request.note;
     final statusRow = _statusRow(request.status);
-    final cancel = onCancel;
     final rows = [
       _Row(request.vehicle.type.icon, 'Vozilo', '${request.vehicle.type.label}, ${request.vehicle.plate.value}'),
       _Row(request.tier.icon, 'Usluga', request.tier.label),
@@ -120,6 +134,8 @@ class _DetailBody extends StatelessWidget {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(CarWashTheme.gutter, 4, CarWashTheme.gutter, 24),
               children: [
+                if (connection case final ready?)
+                  Padding(padding: const EdgeInsets.only(bottom: 12), child: ConnectionStatus(ready)),
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.all(20),
@@ -144,7 +160,13 @@ class _DetailBody extends StatelessWidget {
                                 ],
                               ),
                             ),
-                            WashStatusBadge(status: request.status),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                WashStatusBadge(status: request.status),
+                                if (pending) ...[const SizedBox(height: 6), const PendingBadge()],
+                              ],
+                            ),
                           ],
                         ),
                         if (request.status.step != null) ...[
@@ -167,6 +189,10 @@ class _DetailBody extends StatelessWidget {
                     ),
                   ),
                 ),
+                for (final rejection in rejected) ...[
+                  const SizedBox(height: 12),
+                  RejectionBanner(rejection: rejection, onAcknowledge: () => onAcknowledge(rejection.key)),
+                ],
                 if (washerLate) ...[
                   const SizedBox(height: 12),
                   Container(
@@ -205,23 +231,43 @@ class _DetailBody extends StatelessWidget {
           ),
         ),
       ),
-      bottomNavigationBar: cancel == null && !busy
-          ? null
-          : SafeArea(
-              minimum: const EdgeInsets.fromLTRB(CarWashTheme.gutter, 8, CarWashTheme.gutter, 16),
-              child: OutlinedButton.icon(
-                onPressed: busy ? null : cancel,
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: scheme.error,
-                  side: BorderSide(color: scheme.error.withValues(alpha: 0.4), width: 1.5),
-                ),
-                icon: busy
-                    ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2.5))
-                    : const Icon(Icons.close),
-                label: Text(busy ? 'Otkazivanje…' : 'Otkaži zahtev'),
-              ),
-            ),
+      bottomNavigationBar: _actions(scheme),
     );
+  }
+
+  Widget? _actions(ColorScheme scheme) {
+    final Widget button;
+    if (busy) {
+      button = const FilledButton(
+        onPressed: null,
+        child: SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2.5)),
+      );
+    } else if (onStart case final start?) {
+      button = FilledButton.icon(
+        onPressed: start,
+        icon: const Icon(Icons.play_arrow),
+        label: const Text('Započni pranje'),
+      );
+    } else if (onComplete case final complete?) {
+      button = FilledButton.icon(
+        onPressed: complete,
+        icon: const Icon(Icons.check),
+        label: const Text('Završi pranje'),
+      );
+    } else if (onCancel case final cancel?) {
+      button = OutlinedButton.icon(
+        onPressed: cancel,
+        style: OutlinedButton.styleFrom(
+          foregroundColor: scheme.error,
+          side: BorderSide(color: scheme.error.withValues(alpha: 0.4), width: 1.5),
+        ),
+        icon: const Icon(Icons.close),
+        label: const Text('Otkaži zahtev'),
+      );
+    } else {
+      return null;
+    }
+    return SafeArea(minimum: const EdgeInsets.fromLTRB(CarWashTheme.gutter, 8, CarWashTheme.gutter, 16), child: button);
   }
 }
 

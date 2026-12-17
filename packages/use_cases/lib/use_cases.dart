@@ -18,4 +18,5 @@ export 'src/wash_request_draft.dart';
 export 'src/ports/offline_requests.dart';
 export 'src/ports/wash_change_queue.dart';
 export 'src/ports/wash_location_reader.dart';
+export 'src/record_wash_change.dart';
 export 'src/wash_sync.dart';

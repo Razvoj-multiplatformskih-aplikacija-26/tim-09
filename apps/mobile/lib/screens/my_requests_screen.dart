@@ -9,33 +9,27 @@ import 'package:use_cases/use_cases.dart';
 
 import '../dependencies.dart';
 
-/// Glavni ekran: crta četiri stanja iz [MyRequestsBloc] i samo šalje događaje.
+/// Glavni ekran: crta stanja iz [FieldRequestsBloc] i samo šalje događaje.
+///
+/// Lista dolazi iz lokalne baze, pa ostaje vidljiva i bez mreže; radnje se beleže u red i prikazuju privremeno
+/// dok ih server ne potvrdi ili odbije.
 class MyRequestsScreen extends StatelessWidget {
   const MyRequestsScreen({super.key});
 
-  void _showNotice(BuildContext context, MyRequestsNotice notice) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(cancellationMessage(notice))));
-    context.read<MyRequestsBloc>().add(const MyRequestsNoticeAcknowledged());
-  }
-
   @override
   Widget build(BuildContext context) {
-    final bloc = context.read<MyRequestsBloc>();
+    final bloc = context.read<FieldRequestsBloc>();
     final user = context.read<User>();
     final washer = user.role == Role.washer;
     return Scaffold(
       body: SafeArea(
         bottom: false,
-        child: BlocConsumer<MyRequestsBloc, MyRequestsState>(
-          listenWhen: (previous, current) => current.notice != null,
-          listener: (context, state) => _showNotice(context, state.notice!),
+        child: BlocBuilder<FieldRequestsBloc, FieldRequestsState>(
           builder: (context, state) => Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 720),
               child: RefreshIndicator(
-                onRefresh: () async => bloc.add(const MyRequestsRequested()),
+                onRefresh: () async => bloc.add(const FieldRequestsRefreshRequested()),
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(CarWashTheme.gutter, 8, CarWashTheme.gutter, 32),
                   children: [
@@ -43,25 +37,38 @@ class MyRequestsScreen extends StatelessWidget {
                     const SizedBox(height: 20),
                     if (mayCreateRequest(user)) const _OrderHero(),
                     ...switch (state) {
-                      MyRequestsLoading() => const [SizedBox(height: 28), ListSkeleton(cards: 3)],
-                      MyRequestsFailure(:final cause) => [
+                      FieldRequestsLoading() => const [SizedBox(height: 28), ListSkeleton(cards: 3)],
+                      FieldRequestsFailure(:final cause) => [
                         FailureView(
                           message: failureMessage(cause),
-                          onRetry: () => bloc.add(const MyRequestsRequested()),
+                          onRetry: () => bloc.add(const FieldRequestsRefreshRequested()),
                         ),
                       ],
-                      MyRequestsEmpty() => [
-                        washer
-                            ? const EmptyView(
-                                title: 'Nemate dodeljenih aktivnih poslova.',
-                                subtitle: 'Dispečer vam dodeljuje poslove; povucite nadole da osvežite.',
-                              )
-                            : const EmptyView(
-                                title: 'Još nemate zahteva za pranje.',
-                                subtitle: 'Naručite prvo pranje i perač dolazi do vašeg vozila.',
-                              ),
+                      FieldRequestsReady(neverLoaded: true, refreshing: true) => const [
+                        SizedBox(height: 28),
+                        ListSkeleton(cards: 3),
                       ],
-                      MyRequestsLoaded() => _requestList(context, state),
+                      FieldRequestsReady(neverLoaded: true, :final offline?) => [
+                        FailureView(
+                          message: failureMessage(offline),
+                          onRetry: () => bloc.add(const FieldRequestsRefreshRequested()),
+                        ),
+                      ],
+                      FieldRequestsReady() => [
+                        ..._statusLines(context, state),
+                        if (state.page.isEmpty)
+                          washer
+                              ? const EmptyView(
+                                  title: 'Nemate dodeljenih aktivnih poslova.',
+                                  subtitle: 'Dispečer vam dodeljuje poslove; povucite nadole da osvežite.',
+                                )
+                              : const EmptyView(
+                                  title: 'Još nemate zahteva za pranje.',
+                                  subtitle: 'Naručite prvo pranje i perač dolazi do vašeg vozila.',
+                                )
+                        else
+                          ..._requestList(context, state),
+                      ],
                     },
                   ],
                 ),
@@ -73,9 +80,40 @@ class MyRequestsScreen extends StatelessWidget {
     );
   }
 
-  List<Widget> _requestList(BuildContext context, MyRequestsLoaded state) {
-    VoidCallback? cancelFor(WashRequest request) =>
-        state.canCancel(request) && !state.isBusy ? () => confirmCancellation(context, request) : null;
+  List<Widget> _statusLines(BuildContext context, FieldRequestsReady state) {
+    final bloc = context.read<FieldRequestsBloc>();
+    final refreshedAt = state.refreshedAt;
+    return [
+      for (final rejection in state.rejected)
+        Padding(
+          key: ValueKey('rejected-${rejection.key}'),
+          padding: const EdgeInsets.only(top: 16),
+          child: RejectionBanner(
+            rejection: rejection,
+            onAcknowledge: () => bloc.add(FieldRejectionAcknowledged(rejection.key)),
+          ),
+        ),
+      if (state.offline != null || refreshedAt != null)
+        Padding(
+          padding: EdgeInsets.only(top: state.offline != null ? 16 : 12),
+          child: ConnectionStatus(state),
+        ),
+      if (state.pending.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 16),
+          child: _Strip(icon: Icons.cloud_upload_outlined, text: waitingMessage(state.pending.length)),
+        ),
+    ];
+  }
+
+  List<Widget> _requestList(BuildContext context, FieldRequestsReady state) {
+    final bloc = context.read<FieldRequestsBloc>();
+    VoidCallback? actionFor(WashRequest request, WashChangeKind kind) {
+      if (!state.allows(request, kind) || state.busyId != null) return null;
+      if (kind == WashChangeKind.cancel) return () => confirmCancellation(context, request);
+      return () => bloc.add(FieldChangeRequested(request, kind));
+    }
+
     void open(WashRequest request) => context.push('/requests/${request.id.value}');
     return [
       if (state.active.isNotEmpty) ...[
@@ -87,9 +125,12 @@ class MyRequestsScreen extends StatelessWidget {
             child: _ActiveCard(
               request: request,
               washerLate: state.isWasherLate(request),
-              busy: state.isCancelling(request),
+              pending: state.isPending(request),
+              busy: state.isBusy(request),
               onOpen: () => open(request),
-              onCancel: cancelFor(request),
+              onStart: actionFor(request, WashChangeKind.start),
+              onComplete: actionFor(request, WashChangeKind.complete),
+              onCancel: actionFor(request, WashChangeKind.cancel),
             ),
           ),
       ],
@@ -103,9 +144,10 @@ class MyRequestsScreen extends StatelessWidget {
                 _PastRow(
                   key: ValueKey(request.id),
                   request: request,
-                  busy: state.isCancelling(request),
+                  pending: state.isPending(request),
+                  busy: state.isBusy(request),
                   onOpen: () => open(request),
-                  onCancel: cancelFor(request),
+                  onCancel: actionFor(request, WashChangeKind.cancel),
                 ),
               ],
             ],
@@ -116,23 +158,195 @@ class MyRequestsScreen extends StatelessWidget {
         first: state.page.firstNumber,
         last: state.page.lastNumber,
         total: state.page.total,
-        onPrevious: state.page.hasPrevious && !state.isBusy
-            ? () => context.read<MyRequestsBloc>().add(MyRequestsPageRequested(state.page.previousOffset))
+        onPrevious: state.page.hasPrevious && state.busyId == null
+            ? () => bloc.add(FieldRequestsPageRequested(state.page.previousOffset))
             : null,
-        onNext: state.page.hasNext && !state.isBusy
-            ? () => context.read<MyRequestsBloc>().add(MyRequestsPageRequested(state.page.nextOffset))
+        onNext: state.page.hasNext && state.busyId == null
+            ? () => bloc.add(FieldRequestsPageRequested(state.page.nextOffset))
             : null,
       ),
     ];
   }
 }
 
-String cancellationMessage(MyRequestsNotice notice) => switch (notice) {
-  RequestCancelled() => 'Zahtev je otkazan.',
-  CancellationRejected(:final error) => error.message,
-  CancellationFailed(cause: NetworkException(outcomeUnknown: true) && final cause) => failureMessage(cause),
-  CancellationFailed() => 'Otkazivanje nije uspelo. Pokušajte ponovo.',
+String waitingMessage(int count) => switch (count) {
+  1 => 'Izmena jednog zahteva čeka slanje na server.',
+  _ => 'Izmene $count zahteva čekaju slanje na server.',
 };
+
+String changeLabel(WashChangeKind kind) => switch (kind) {
+  WashChangeKind.start => 'Početak pranja',
+  WashChangeKind.complete => 'Završetak pranja',
+  WashChangeKind.cancel => 'Otkazivanje',
+};
+
+/// Poruka posle radnje; radnja je tada samo zabeležena, a server je potvrđuje kada stigne.
+String fieldNoticeMessage(FieldNotice notice) => switch (notice) {
+  FieldChangeQueued(kind: WashChangeKind.start, locationFailure: WashLocationFailure.permissionDenied) =>
+    'Početak pranja je zabeležen bez lokacije. Dozvola za lokaciju nije data.',
+  FieldChangeQueued(kind: WashChangeKind.start, locationFailure: WashLocationFailure.unsupported) =>
+    'Početak pranja je zabeležen bez lokacije. Ovaj uređaj ne podržava očitavanje lokacije.',
+  FieldChangeQueued(kind: WashChangeKind.start, locationFailure: WashLocationFailure.unavailable) =>
+    'Početak pranja je zabeležen bez lokacije. Lokacija trenutno nije dostupna.',
+  FieldChangeQueued(kind: WashChangeKind.start) => 'Početak pranja je zabeležen.',
+  FieldChangeQueued(kind: WashChangeKind.complete) => 'Završetak pranja je zabeležen.',
+  FieldChangeQueued(kind: WashChangeKind.cancel) => 'Otkazivanje je zabeleženo.',
+  FieldChangeRefused(:final error) => error.message,
+  FieldChangeFailed() => 'Radnja nije zabeležena. Pokušajte ponovo.',
+};
+
+/// Odbijena radnja ostaje vidljiva, i posle ponovnog pokretanja, dok je korisnik ne potvrdi.
+class RejectionBanner extends StatelessWidget {
+  const RejectionBanner({super.key, required this.rejection, required this.onAcknowledge});
+
+  final FieldRejection rejection;
+  final VoidCallback onAcknowledge;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final text = theme.textTheme.bodyMedium?.copyWith(color: scheme.onErrorContainer);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 8, 4),
+      decoration: BoxDecoration(
+        color: scheme.errorContainer.withValues(alpha: 0.7),
+        borderRadius: BorderRadius.circular(CarWashTheme.radiusMd),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.sync_problem, color: scheme.onErrorContainer),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  '${changeLabel(rejection.change.kind)} nije prihvaćen na serveru. ${rejection.reason.message}',
+                  style: text?.copyWith(fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: onAcknowledge,
+              style: TextButton.styleFrom(foregroundColor: scheme.onErrorContainer),
+              child: const Text('U redu'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Strip extends StatelessWidget {
+  const _Strip({required this.icon, required this.text, this.action});
+
+  final IconData icon;
+  final String text;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      constraints: const BoxConstraints(minHeight: 48),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(CarWashTheme.radiusMd),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 20, color: scheme.onSurfaceVariant),
+          const SizedBox(width: 12),
+          Expanded(child: Text(text, style: theme.textTheme.bodyMedium)),
+          ?action,
+        ],
+      ),
+    );
+  }
+}
+
+/// Stanje veze i vreme poslednjeg uspešnog osvežavanja, isto na listi i na detalju.
+/// Bez veze: poruka sa vremenom prikaza i „Pokušaj ponovo“; sa vezom: vreme poslednjeg osvežavanja.
+class ConnectionStatus extends StatelessWidget {
+  const ConnectionStatus(this.state, {super.key});
+
+  final FieldRequestsReady state;
+
+  @override
+  Widget build(BuildContext context) {
+    final refreshedAt = state.refreshedAt;
+    if (state.offline != null) {
+      return _Strip(
+        icon: Icons.cloud_off_outlined,
+        text: refreshedAt == null
+            ? 'Bez veze sa serverom.'
+            : 'Bez veze sa serverom. Prikaz od ${formatDateAndTime(refreshedAt.toLocal())}.',
+        action: TextButton(
+          onPressed: state.refreshing
+              ? null
+              : () => context.read<FieldRequestsBloc>().add(const FieldRequestsRefreshRequested()),
+          child: const Text('Pokušaj ponovo'),
+        ),
+      );
+    }
+    return refreshedAt == null ? const SizedBox.shrink() : _RefreshedLine(refreshedAt);
+  }
+}
+
+/// Kada je lista poslednji put uspešno preuzeta sa servera; vidljivo i dok veza radi.
+class _RefreshedLine extends StatelessWidget {
+  const _RefreshedLine(this.refreshedAt);
+
+  final DateTime refreshedAt;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = theme.colorScheme.onSurfaceVariant;
+    return Row(
+      children: [
+        Icon(Icons.cloud_done_outlined, size: 18, color: color),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(refreshedMessage(refreshedAt), style: theme.textTheme.bodySmall?.copyWith(color: color)),
+        ),
+      ],
+    );
+  }
+}
+
+String refreshedMessage(DateTime refreshedAt) => 'Povezano · osveženo ${formatDateAndTime(refreshedAt.toLocal())}';
+
+/// Oznaka da prikazano stanje još čeka potvrdu servera.
+class PendingBadge extends StatelessWidget {
+  const PendingBadge({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(8, 4, 10, 4),
+      decoration: BoxDecoration(color: scheme.tertiaryContainer, borderRadius: BorderRadius.circular(999)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.schedule_send_outlined, size: 14, color: scheme.onTertiaryContainer),
+          const SizedBox(width: 4),
+          Text('Čeka slanje', style: theme.textTheme.labelMedium?.copyWith(color: scheme.onTertiaryContainer)),
+        ],
+      ),
+    );
+  }
+}
 
 class _Greeting extends StatelessWidget {
   const _Greeting();
@@ -248,15 +462,21 @@ class _ActiveCard extends StatelessWidget {
   const _ActiveCard({
     required this.request,
     required this.onOpen,
-    required this.onCancel,
+    this.onStart,
+    this.onComplete,
+    this.onCancel,
     this.washerLate = false,
+    this.pending = false,
     this.busy = false,
   });
 
   final WashRequest request;
   final VoidCallback onOpen;
+  final VoidCallback? onStart;
+  final VoidCallback? onComplete;
   final VoidCallback? onCancel;
   final bool washerLate;
+  final bool pending;
   final bool busy;
 
   @override
@@ -264,6 +484,11 @@ class _ActiveCard extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final muted = theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant);
+    final washAction = onStart != null
+        ? FilledButton.icon(onPressed: onStart, icon: const Icon(Icons.play_arrow), label: const Text('Započni pranje'))
+        : onComplete != null
+        ? FilledButton.icon(onPressed: onComplete, icon: const Icon(Icons.check), label: const Text('Završi pranje'))
+        : null;
     return Card(
       child: InkWell(
         onTap: onOpen,
@@ -289,7 +514,13 @@ class _ActiveCard extends StatelessWidget {
                             ],
                           ),
                         ),
-                        WashStatusBadge(status: request.status),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            WashStatusBadge(status: request.status),
+                            if (pending) ...[const SizedBox(height: 6), const PendingBadge()],
+                          ],
+                        ),
                       ],
                     ),
                     const SizedBox(height: 16),
@@ -311,7 +542,12 @@ class _ActiveCard extends StatelessWidget {
                 children: [
                   Expanded(child: Text(formatPrice(request.price.priceRsd), style: theme.textTheme.titleMedium)),
                   const SizedBox(width: 8),
-                  _CancelAction(busy: busy, onCancel: onCancel),
+                  if (busy)
+                    const _Busy()
+                  else if (washAction != null)
+                    Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: washAction)
+                  else
+                    _CancelAction(onCancel: onCancel),
                 ],
               ),
             ],
@@ -323,11 +559,19 @@ class _ActiveCard extends StatelessWidget {
 }
 
 class _PastRow extends StatelessWidget {
-  const _PastRow({super.key, required this.request, required this.onOpen, this.onCancel, this.busy = false});
+  const _PastRow({
+    super.key,
+    required this.request,
+    required this.onOpen,
+    this.onCancel,
+    this.pending = false,
+    this.busy = false,
+  });
 
   final WashRequest request;
   final VoidCallback onOpen;
   final VoidCallback? onCancel;
+  final bool pending;
   final bool busy;
 
   @override
@@ -352,7 +596,14 @@ class _PastRow extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(formatDateAndTime(request.slot.start), style: muted),
                     const SizedBox(height: 8),
-                    WashStatusBadge(status: request.status),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        WashStatusBadge(status: request.status),
+                        if (pending) const PendingBadge(),
+                      ],
+                    ),
                   ],
                 ),
               ),
@@ -361,7 +612,7 @@ class _PastRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Text(formatPrice(request.price.priceRsd), style: theme.textTheme.titleSmall),
-                if (onCancel != null || busy) _CancelAction(busy: busy, onCancel: onCancel),
+                if (busy) const _Busy() else if (onCancel != null) _CancelAction(onCancel: onCancel),
               ],
             ),
           ],
@@ -422,21 +673,24 @@ class _LateBanner extends StatelessWidget {
   }
 }
 
-class _CancelAction extends StatelessWidget {
-  const _CancelAction({required this.busy, required this.onCancel});
+class _Busy extends StatelessWidget {
+  const _Busy();
 
-  final bool busy;
+  @override
+  Widget build(BuildContext context) => const Padding(
+    padding: EdgeInsets.all(14),
+    child: SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.5)),
+  );
+}
+
+class _CancelAction extends StatelessWidget {
+  const _CancelAction({required this.onCancel});
+
   final VoidCallback? onCancel;
 
   @override
   Widget build(BuildContext context) {
     final cancel = onCancel;
-    if (busy) {
-      return const Padding(
-        padding: EdgeInsets.all(14),
-        child: SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.5)),
-      );
-    }
     if (cancel == null) return const SizedBox(height: 48);
     return TextButton(
       onPressed: cancel,
@@ -448,8 +702,9 @@ class _CancelAction extends StatelessWidget {
 
 /// Otkazivanje je nepovratno, pa prvo pita. Posle „Da“ ekran samo šalje događaj Bloc-u.
 Future<void> confirmCancellation(BuildContext context, WashRequest request) async {
-  if (await askCancellation(context, request) && context.mounted) {
-    context.read<MyRequestsBloc>().add(RequestCancellationRequested(request.id, reason: 'Otkazao klijent.'));
+  final bloc = context.read<FieldRequestsBloc>();
+  if (await askCancellation(context, request)) {
+    bloc.add(FieldChangeRequested(request, WashChangeKind.cancel, reason: 'Otkazao klijent.'));
   }
 }
 
@@ -472,15 +727,21 @@ Future<bool> askCancellation(BuildContext context, WashRequest request) async {
   return confirmed == true;
 }
 
-/// Dugmad za demo stanja greške i praznog prikaza; postoje samo u debug izdanju i samo uz lažni repozitorijum.
+/// Dugmad za demo stanja greške, praznog prikaza i rada bez mreže; postoje samo u debug izdanju i samo uz fake
+/// podatke.
 class _DebugMenu extends StatelessWidget {
   const _DebugMenu();
 
+  static const _offline = 1 << 30;
+
   @override
   Widget build(BuildContext context) {
-    final fake = context.read<AppDependencies>().fakeCarWash;
-    if (!kDebugMode || fake == null) return const SizedBox.shrink();
-    void reload() => context.read<MyRequestsBloc>().add(const MyRequestsRequested());
+    final dependencies = context.read<AppDependencies>();
+    final fake = dependencies.fakeCarWash;
+    final auth = dependencies.fakeAuth;
+    if (!kDebugMode || fake == null || auth == null) return const SizedBox.shrink();
+    void reload() => context.read<FieldRequestsBloc>().add(const FieldRequestsRefreshRequested());
+    final offline = fake.failingRequests >= _offline;
     return PopupMenuButton<void>(
       tooltip: 'Simulacija',
       icon: const Icon(Icons.science_outlined),
@@ -497,6 +758,14 @@ class _DebugMenu extends StatelessWidget {
           onTap: () {
             fake.emptyResponses = 1;
             reload();
+          },
+        ),
+        PopupMenuItem(
+          child: Text(offline ? 'Vrati vezu' : 'Prekini vezu'),
+          onTap: () {
+            fake.failingRequests = offline ? 0 : _offline;
+            auth.failingRequests = offline ? 0 : _offline;
+            if (offline) reload();
           },
         ),
       ],

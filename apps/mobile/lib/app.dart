@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:blocs/blocs.dart';
 import 'package:domain/domain.dart';
 import 'package:flutter/material.dart';
@@ -6,8 +8,10 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:go_router/go_router.dart';
 import 'package:ui/ui.dart';
 
+import 'data/offline/field_sync.dart';
 import 'dependencies.dart';
 import 'router.dart';
+import 'screens/my_requests_screen.dart';
 
 class CarWashApp extends StatelessWidget {
   const CarWashApp({super.key, required this.dependencies});
@@ -122,37 +126,67 @@ class _SignedInApp extends StatefulWidget {
   State<_SignedInApp> createState() => _SignedInAppState();
 }
 
-class _SignedInAppState extends State<_SignedInApp> {
+/// Prijavljeni deo: lista iz lokalne baze i sinhronizacija koja živi tačno koliko i on.
+class _SignedInAppState extends State<_SignedInApp> with WidgetsBindingObserver {
   late final GoRouter _router = createRouter(widget.user);
   final _messenger = GlobalKey<ScaffoldMessengerState>();
+  late final AppDependencies _dependencies = context.read<AppDependencies>();
+  late final FieldSync _sync = _dependencies.syncFor(widget.user);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _sync.start();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _sync.nudge();
+  }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(_sync.close());
     _router.dispose();
     super.dispose();
   }
 
+  void _show(String message) => _messenger.currentState
+    ?..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message)));
+
   @override
   Widget build(BuildContext context) {
-    final dependencies = context.read<AppDependencies>();
     return RepositoryProvider.value(
       value: widget.user,
       child: BlocProvider(
-        create: (_) => MyRequestsBloc(
-          getMyRequests: dependencies.getMyRequests,
-          cancelRequest: dependencies.cancelRequest,
-          clock: dependencies.clock,
+        create: (_) => FieldRequestsBloc(
+          requests: _dependencies.store,
+          record: _dependencies.recordFor(_sync),
+          refresh: _sync.refresh,
+          connection: _sync.connection,
+          clock: _dependencies.clock,
           user: widget.user,
-        )..add(const MyRequestsRequested()),
-        child: BlocListener<AuthBloc, AuthState>(
-          listenWhen: (previous, current) => current is AuthSignedIn && current.notice != null,
-          listener: (context, state) {
-            final notice = (state as AuthSignedIn).notice!;
-            _messenger.currentState
-              ?..hideCurrentSnackBar()
-              ..showSnackBar(SnackBar(content: Text(notice.messageFor(ClientApplication.mobile))));
-            context.read<AuthBloc>().add(const AuthNoticeAcknowledged());
-          },
+        )..add(const FieldRequestsStarted()),
+        child: MultiBlocListener(
+          listeners: [
+            BlocListener<AuthBloc, AuthState>(
+              listenWhen: (previous, current) => current is AuthSignedIn && current.notice != null,
+              listener: (context, state) {
+                _show((state as AuthSignedIn).notice!.messageFor(ClientApplication.mobile));
+                context.read<AuthBloc>().add(const AuthNoticeAcknowledged());
+              },
+            ),
+            BlocListener<FieldRequestsBloc, FieldRequestsState>(
+              listenWhen: (previous, current) => current.notice != null && previous.notice != current.notice,
+              listener: (context, state) {
+                _show(fieldNoticeMessage(state.notice!));
+                context.read<FieldRequestsBloc>().add(const FieldNoticeAcknowledged());
+              },
+            ),
+          ],
           child: _App(router: _router, messengerKey: _messenger),
         ),
       ),

@@ -197,6 +197,7 @@ void main() {
       expect: () {
         final assigned = pending.copyWith(
           status: Accepted(washerId: washer, acceptedBy: dispatcher.id, at: now),
+          version: 1,
         );
         return [
           loaded([pending], busyId: pending.id),
@@ -267,6 +268,7 @@ void main() {
       expect: () {
         final assigned = pending.copyWith(
           status: Accepted(washerId: washer, acceptedBy: dispatcher.id, at: now),
+          version: 1,
         );
         return [
           loaded([pending], busyId: pending.id),
@@ -298,7 +300,7 @@ void main() {
       act: (bloc) => bloc.add(DispatchReleaseRequested(taken.id)),
       skip: 1,
       expect: () {
-        final released = taken.copyWith(status: const Submitted());
+        final released = taken.copyWith(status: const Submitted(), version: 1);
         return [
           loaded([released], notice: RequestReleased(released)),
         ];
@@ -314,6 +316,7 @@ void main() {
       expect: () {
         final cancelled = running.copyWith(
           status: Cancelled(reason: 'Otkazao dispečer.', cancelledBy: dispatcher.id, at: now, washerId: washer),
+          version: 1,
         );
         return [
           loaded([cancelled], notice: RequestCancelledByStaff(cancelled)),
@@ -351,6 +354,7 @@ void main() {
       expect: () {
         final assigned = pending.copyWith(
           status: Accepted(washerId: washer, acceptedBy: dispatcher.id, at: now),
+          version: 1,
         );
         return [
           loaded([pending], filter: RequestStatusFilter.submitted, busyId: pending.id),
@@ -373,7 +377,7 @@ void main() {
       },
       skip: 2,
       expect: () {
-        final released = taken2.copyWith(status: const Submitted());
+        final released = taken2.copyWith(status: const Submitted(), version: 1);
         return [
           loaded([taken2], filter: RequestStatusFilter.accepted, busyId: taken2.id),
           DispatchEmpty(
